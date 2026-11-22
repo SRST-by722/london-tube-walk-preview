@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>London Tube · Imperial Corridor</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;font:13px/1.4 -apple-system,"Segoe UI",Roboto,sans-serif;color:#1d2422;background:#15191e}
+#view{position:fixed;inset:0}#view canvas{display:block;width:100%;height:100%}
+.panel{position:fixed;left:12px;top:12px;width:min(400px,calc(100vw - 24px));max-height:calc(100vh - 110px);overflow:auto;background:rgba(255,255,255,.95);border-radius:8px;padding:10px 12px;box-shadow:0 2px 10px rgba(0,0,0,.3)}
+.panel h1{font-size:14px;margin:0 0 4px}.panel p{margin:4px 0;color:#4a5552}
+.warn{background:#fff3cd;border-radius:6px;padding:4px 6px;color:#5f4b00}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center}
+.bar{position:fixed;left:12px;right:12px;bottom:12px;background:rgba(255,255,255,.96);border-radius:8px;padding:8px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#time{flex:1;min-width:160px}#clock{font-variant-numeric:tabular-nums;color:#33403c}
+button,select{font:inherit}
+#loading{position:fixed;inset:0;display:grid;place-items:center;color:#eee;font-size:15px}
+[hidden]{display:none!important}
+.panel,.bar{box-sizing:border-box}.panel{width:min(394px,calc(100vw - 24px));max-height:calc(100dvh - 165px)}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.heading h1{font-size:18px}
+button,select{max-width:100%;padding:4px 8px;border:1px solid #bcc9c5;border-radius:5px;background:#fff;color:#203730}
+#journey{background:#1c5248;color:white}#platform{width:100%}
+.panel .fine{font-size:11px;margin-top:8px}.panel a{color:#1c5248}
+@media(max-width:680px){.panel{max-height:40dvh;padding:7px 10px}.bar{gap:4px;max-height:36dvh;overflow:auto}.heading h1{font-size:16px}#clock{font-size:11px}#time{min-width:100px}.panel:has(#controls[hidden]){width:auto}.panel[hidden]{display:none}}
+</style></head><body>
+<div id="view"></div>
+<div id="loading">Loading the network, stations and trains…</div>
+<div class="panel">
+<div class="heading"><h1>London Tube</h1><button id="quick-journey" hidden>Follow journey</button><button type="button" id="toggle" aria-controls="controls" aria-expanded="true">Hide controls</button></div>
+<div id="controls"><p>Imperial Corridor · 8 km × 8 km</p>
+<p>Follow a passenger from South Kensington to Knightsbridge, or choose a platform and select <b>Next train</b>.</p><div class="row"><button id="journey"><b>Start the journey</b></button><label><input id="follow" type="checkbox"> Follow the passenger</label> <label title="Off: detailed trains only near platforms within 700 m of the camera, and platform people within 350 m; far trains are drawn as boxes at the same positions. On: full detail everywhere, slower in wide views"><input id="lodoff" type="checkbox"> Full detail</label> <label title="Representative roofs at Baker Street (Metropolitan) and Earl's Court (District). Their cross-section is assumed. The roof skin is drawn one-sided: you see it from inside, and look through it from outside"><input id="roofs" type="checkbox" checked> Roofs</label> <span hidden><input id="det" type="checkbox"><span id="detnote"></span></span></div>
+<div class="row"><select id="platform" aria-label="Station and platform"></select><button id="next">Next train</button></div>
+<div class="row" id="ttnote" hidden style="color:#7a4b00"></div>
+<div class="row" id="staticnote" hidden style="color:#7a4b00">Static platform: the source has a platform shape here but no call in this timetable. No train, no passengers and no entrance are shown.</div>
+<div class="row"><button data-v="p">Platform</button><button data-v="d">Doorway</button><button data-v="i">Inside car</button><button data-v="station">Whole station</button><button data-v="link">Stairs and link</button><button data-v="street">Street entrance</button><button data-v="door">Street door</button></div>
+<div class="row"><button data-v="corridor">Corridor</button><button data-v="run5">Five Piccadilly stations</button><button data-v="overview">Overview</button></div>
+<p class="fine">Illustrative stations and passengers. Scheduled services with assumed stops. <a href="sources.html">Sources</a></p></div></div>
+<div class="bar"><label><input id="see" type="checkbox" checked> Network tunnels</label><span id="netnote" hidden style="color:#7a5b00">(left out in this close street view)</span><label><input id="bld" type="checkbox" checked> Buildings</label><select id="rule" aria-label="Train replay"><option value="stops" selected>Trains stop (adjusted)</option><option value="original">Original timetable replay</option></select><button id="play">Pause</button><select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value="5" selected>5×</option><option value="30">30×</option><option value="120">120×</option></select>
+<input aria-label="Playback time" id="time" type="range" min="0" step="1" value="0"><span id="clock"></span></div>
+<script>
+const controls=document.getElementById('controls'),toggle=document.getElementById('toggle');
+function showControls(open){controls.hidden=!open;document.getElementById('quick-journey').hidden=open;toggle.setAttribute('aria-expanded',String(open));toggle.textContent=open?'Hide controls':'Show controls';}
+document.getElementById('quick-journey').onclick=()=>document.getElementById('journey').click();
+toggle.onclick=()=>showControls(controls.hidden);
+document.getElementById('journey').addEventListener('click',()=>{if(innerWidth<681)showControls(false);});
+</script>
+<script src="scene_data.js"></script>
+<script>
+// The scene data is stored gzip-compressed (scene_data.js: window.PILOT_GZ, base64). It is unpacked here, in the page, and only then
+// is the viewer started. Nothing is fetched: this works from a double-clicked file.
+(async () => {
+  const note = document.getElementById('loading');
+  try {
+    if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot unpack gzip data in the page (needs Safari 16.4, Chrome 80, Firefox 113 or newer)');
+    const b = atob(window.PILOT_GZ), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    const text = await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    if (text.length !== window.PILOT_INFO.json_chars) throw new Error('unpacked ' + text.length + ' characters, expected ' + window.PILOT_INFO.json_chars);
+    window.PILOT = JSON.parse(text); window.PILOT_GZ = null;
+    const s = document.createElement('script'); s.src = 'viewer.js'; s.onerror = () => { note.textContent = 'Could not load viewer.js'; }; document.body.appendChild(s);
+  } catch (e) { note.textContent = 'Could not load: ' + e.message; console.error(e); }
+})();
+</script>
+<script>
+function firstPlatform(){
+  if(!window.__ready){requestAnimationFrame(firstPlatform);return;}
+  const select=document.getElementById('platform');
+  const index=window.pilot.platforms.findIndex(p=>p.id==='940GZZLUSKS_eastbound');
+  select.value=String(index);select.dispatchEvent(new Event('change'));
+  document.getElementById('next').click();document.querySelector('[data-v="d"]').click();
+  if(innerWidth<681)showControls(false);
+}
+requestAnimationFrame(firstPlatform);
+</script></body></html>
