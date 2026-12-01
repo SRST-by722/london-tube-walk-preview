@@ -5,9 +5,9 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {platformCamera} from './platform-camera.js';
 import {filterCutaway} from './soil.mjs';
-import {createPassengers} from './passengers.js?v=routes3';
-import {installMeeting} from './meeting.js?v=routes3';
-import {createTrains} from './trains.js?v=routes3';
+import {createPassengers} from './passengers.js?v=routes4';
+import {installMeeting} from './meeting.js?v=routes4';
+import {createTrains} from './trains.js?v=routes4';
 
 const el=id=>document.getElementById(id);
 const viewNames=['Platform','Inside Train'];

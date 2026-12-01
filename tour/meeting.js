@@ -1,5 +1,5 @@
-import {installItinerary} from './itinerary.js?v=routes3';
-import {createPlanner,ridePassenger} from './journey-planner.js?v=routes3';
+import {installItinerary} from './itinerary.js?v=routes4';
+import {createPlanner,ridePassenger} from './journey-planner.js?v=routes4';
 import {platformLabel} from './platform-label.js';
 import {doorSetup,moveDoor} from './street-doors.js';
 
@@ -18,7 +18,8 @@ export function installMeeting(api) {
  const renderedSupport=new WeakMap();
  const J=common.journey, planner=createPlanner(data);
  const from=el('from'),destination=el('destination'),note=el('route-note');
- const itinerary=installItinerary(data,el('itinerary'));
+ const narrow=matchMedia('(max-width: 720px)');
+ const itinerary=installItinerary(data,el('itinerary'),()=>{if(narrow.matches)panel(false);});
  const originalBoard=data.events[J.board.event],originalAlight=data.events[J.alight.event];
  const originalRide={trip:J.trip,line:data.trips.find(trip=>trip.id===J.trip).line,board:originalBoard,alight:originalAlight};
  let chosen=null,session=null;
@@ -46,7 +47,10 @@ export function installMeeting(api) {
  destination.onchange=pickEndpoints;refreshRoute();
  let revealFrom=null,lastRevealTime=null;
  const norm=s=>s.normalize('NFKD').replace(/[^a-z0-9]/gi,'').toLowerCase();
- function panel(show){el('card').hidden=!show;el('hide').textContent=show?'Hide':'Show';el('hide').setAttribute('aria-expanded',String(show));}
+ function panel(show){
+  if(show&&narrow.matches)itinerary.collapse();
+  el('card').hidden=!show;el('hide').textContent=show?'Hide':'Show';el('hide').setAttribute('aria-expanded',String(show));
+ }
  function togglePanel(){panel(el('card').hidden);}
  el('hide').onclick=togglePanel;panel(innerWidth>620);
  function stop(){

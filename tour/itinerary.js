@@ -45,24 +45,38 @@ function badge(leg) {
   label.style.color=(.2126*r+.7152*g+.0722*b)>.179?'#000':'#fff';
   return label;
 }
-export function installItinerary(data, element) {
+export function installItinerary(data, element, onExpand) {
   const toggle=element.querySelector('button'), body=element.querySelector('.itinerary-body');
   const summary=element.querySelector('.journey-summary'), current=element.querySelector('.journey-current');
-  const compact=node('div',null,'journey-lines');
-  element.insertBefore(compact,current);
+  toggle.prepend(node('span','Journey','journey-short'));
   let legs=[],rows=[],lastKey='';
-  function expand(open){body.hidden=!open;toggle.setAttribute('aria-expanded',String(open));}
+  const narrow=matchMedia('(max-width: 720px)');
+  function bringIntoView(row){
+    if(!row||body.hidden)return;
+    const rect=row.getBoundingClientRect(),box=body.getBoundingClientRect();
+    if(rect.bottom>box.bottom||rect.top<box.top)body.scrollTop+=rect.top-box.top-body.clientHeight*.35;
+  }
+  function expand(open){
+    body.hidden=!open;
+    element.classList.toggle('folded',!open);
+    toggle.setAttribute('aria-expanded',String(open));
+    toggle.setAttribute('aria-label',open?'Collapse journey details':'Show journey details');
+    toggle.title=open?'Collapse journey details':'Show journey details';
+    if(open){
+      onExpand?.();
+      bringIntoView(body.querySelector('[aria-current="step"],[data-state="between"]'));
+    }
+  }
   toggle.onclick=()=>expand(body.hidden);
-  expand(!matchMedia('(max-width: 720px)').matches);
+  expand(!narrow.matches);
+  narrow.addEventListener('change',event=>{if(event.matches)expand(false);});
   function show(rides, message) {
-    legs=itineraryLegs(data,rides);rows=[];lastKey='';body.replaceChildren();compact.replaceChildren();body.scrollTop=0;
+    legs=itineraryLegs(data,rides);rows=[];lastKey='';body.replaceChildren();body.scrollTop=0;
     if(!legs.length){summary.textContent='Journey';current.textContent=message;return;}
     const start=legs[0].stops[0],end=legs.at(-1).stops.at(-1);
     summary.textContent=start.name+' → '+end.name;
     current.textContent='Route preview · '+Math.max(1,Math.round((end.arrive-start.depart)/60))+' min';
     legs.forEach((leg,i)=>{
-      if(i)compact.append(node('span','→','change-arrow'));
-      compact.append(badge(leg));
       const title=node('h3');title.append(badge(leg));
       if(leg.direction)title.append(' · '+leg.direction);
       body.append(title);
@@ -94,11 +108,7 @@ export function installItinerary(data, element) {
         if(state.kind!=='between')row.setAttribute('aria-current','step');
       }else delete row.dataset.state;
     }));
-    const visible=rows[legIndex][state.index];
-    if(!body.hidden){
-      const rect=visible.getBoundingClientRect(),box=body.getBoundingClientRect();
-      if(rect.bottom>box.bottom||rect.top<box.top)body.scrollTop+=rect.top-box.top-body.clientHeight*.35;
-    }
+    bringIntoView(rows[legIndex][state.index]);
   }
-  return {show,update};
+  return {show,update,collapse:()=>expand(false)};
 }
