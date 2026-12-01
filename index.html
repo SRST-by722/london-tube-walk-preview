@@ -24,14 +24,14 @@ button,select{max-width:100%;padding:4px 8px;border:1px solid #bcc9c5;border-rad
 <div id="loading">Loading the network, stations and trains…</div>
 <div class="panel">
 <div class="heading"><h1>London Tube</h1><button id="quick-journey" hidden>Follow journey</button><button type="button" id="toggle" aria-controls="controls" aria-expanded="true">Hide controls</button></div>
-<div id="controls"><p>Imperial Corridor · 8 km × 8 km</p>
+<div id="controls"><p>Imperial Corridor · 8 km × 8 km · Version 174</p>
 <p>Follow a passenger from South Kensington to Knightsbridge, or choose a platform and select <b>Next train</b>.</p><div class="row"><button id="journey"><b>Start the journey</b></button><label><input id="follow" type="checkbox"> Follow the passenger</label> <label title="Off: detailed trains only near platforms within 700 m of the camera, and platform people within 350 m; far trains are drawn as boxes at the same positions. On: full detail everywhere, slower in wide views"><input id="lodoff" type="checkbox"> Full detail</label> <label title="Representative roofs at Baker Street (Metropolitan) and Earl's Court (District). Their cross-section is assumed. The roof skin is drawn one-sided: you see it from inside, and look through it from outside"><input id="roofs" type="checkbox" checked> Roofs</label> <span hidden><input id="det" type="checkbox"><span id="detnote"></span></span></div>
 <div class="row"><select id="platform" aria-label="Station and platform"></select><button id="next">Next train</button></div>
 <div class="row" id="ttnote" hidden style="color:#7a4b00"></div>
 <div class="row" id="staticnote" hidden style="color:#7a4b00">Static platform: the source has a platform shape here but no call in this timetable. No train, no passengers and no entrance are shown.</div>
 <div class="row"><button data-v="p">Platform</button><button data-v="d">Doorway</button><button data-v="i">Inside car</button><button data-v="station">Whole station</button><button data-v="link">Stairs and link</button><button data-v="street">Street entrance</button><button data-v="door">Street door</button></div>
 <div class="row"><button data-v="corridor">Corridor</button><button data-v="run5">Five Piccadilly stations</button><button data-v="overview">Overview</button></div>
-<p class="fine">Illustrative stations and passengers. Scheduled services with assumed stops. <a href="sources.html">Sources</a></p></div></div>
+<p class="fine">Station interiors are representative models. Passengers are illustrative. Scheduled services with assumed stops. <a href="sources.html?v=174">Sources</a></p></div></div>
 <div class="bar"><label><input id="see" type="checkbox" checked> Network tunnels</label><span id="netnote" hidden style="color:#7a5b00">(left out in this close street view)</span><label><input id="bld" type="checkbox" checked> Buildings</label><select id="rule" aria-label="Train replay"><option value="stops" selected>Trains stop (adjusted)</option><option value="original">Original timetable replay</option></select><button id="play">Pause</button><select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value="5" selected>5×</option><option value="30">30×</option><option value="120">120×</option></select>
 <input aria-label="Playback time" id="time" type="range" min="0" step="1" value="0"><span id="clock"></span></div>
 <script>
@@ -41,7 +41,7 @@ document.getElementById('quick-journey').onclick=()=>document.getElementById('jo
 toggle.onclick=()=>showControls(controls.hidden);
 document.getElementById('journey').addEventListener('click',()=>{if(innerWidth<681)showControls(false);});
 </script>
-<script src="scene_data.js"></script>
+<script src="scene_data.js?v=174"></script>
 <script>
 // The scene data is stored gzip-compressed (scene_data.js: window.PILOT_GZ, base64). It is unpacked here, in the page, and only then
 // is the viewer started. Nothing is fetched: this works from a double-clicked file.
