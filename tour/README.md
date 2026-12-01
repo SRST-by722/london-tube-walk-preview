@@ -1,7 +1,7 @@
 # London Tube · Imperial Corridor
 
-The guided tour visits station platforms, the entrance at Earl’s Court, a scheduled stop and the surface and underground levels at South Kensington. Choose **Skip** or press **Esc** to explore. Dragging or scrolling the scene also takes control. Open [free browsing](./?tour=0) to skip the tour.
+The page opens at the South Kensington platform, with playback paused. Choose a line or search for a station. Stations with several platforms have a direction selector.
 
-Choose a line or search for a station. **Next train** selects the next approach. **Follow a passenger** cues a journey from South Kensington to Knightsbridge. Press **Play** to begin. The morning timetable loops at the end of the service window. Kensington (Olympia) has a static platform.
+**Platform** shows the selected platform. **Inside Train** takes you into a scheduled train serving that platform. Kensington (Olympia) has a static platform. Choose **From** and **Destination**, then **Follow a passenger**. The itinerary shows each line, stopping station and interchange. The position indicator follows the replay clock. Press **Play** to begin.
 
 The station and passenger layouts are illustrative. Read the [sources and assumptions](sources.html).

@@ -71,7 +71,7 @@ for(const stock of Object.values(distant))stock.clear(); const want=new Map(); c
     stats.trains++;
     const z = zonesByPattern[tr.pattern]; let zone = null;
     if (z && selected >= 0) for (const q of z) if ((q.i === selected||extra.includes(q.i)) && Math.abs(cen - q.s) < 350 && (!zone || Math.abs(cen - q.s) < Math.abs(cen - zone.s))) zone = q;
-    if(!zone&&followTrip===tr.id)zone={i:-1,s:cen};
+    if(!zone&&followTrip===tr.id){const ref=nearestPlatform(z,cen);if(ref)zone={...ref,s:cen};}
     if (zone) { want.set(k, { cen, P, zone }); continue; }
     const reference=nearestPlatform(z,cen);
     const type=reference?trainTypeOfZone(reference.i):(lineInfo[tr.line]?.kind==='subsurface'?'sub':'deep');

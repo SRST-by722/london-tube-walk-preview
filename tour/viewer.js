@@ -5,12 +5,12 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {platformCamera} from './platform-camera.js';
 import {filterCutaway} from './soil.mjs';
-import {createPassengers} from './passengers.js?v=meeting2';
-import {installMeeting} from './meeting.js?v=meeting2';
-import {createTrains} from './trains.js';
+import {createPassengers} from './passengers.js?v=routes2';
+import {installMeeting} from './meeting.js?v=routes2';
+import {createTrains} from './trains.js?v=routes2';
 
 const el=id=>document.getElementById(id);
-const viewNames=['Overview','Platform','Doorway','Inside train','Whole station','Stairs and link','Street entrance'];
+const viewNames=['Platform','Inside Train'];
 const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const vectors=a=>new THREE.Vector3(...a);
 const zero=new THREE.Vector3();
@@ -28,7 +28,7 @@ const controls={};
 let dataset, trains, frame, standing, record, anchor, contextStation, selection=-1, ticket=0;
 let clock=28500, playing=false, speed=1, mode='Overview', baseline=null, stats, previousTime=0,dirty=true;
 let meeting,people,common,following=false,peopleCount=0,followTask=null;
-const extraFrames=new Map(),shards=new Map(),bytesCache=new Map(),descriptorCache=descriptors;
+const shards=new Map(),bytesCache=new Map(),descriptorCache=descriptors;
 let currentDoor=null,currentInfo=null;
 let trainCamera=null,entryPoints, lastClock='', stageReady=false;
 const requestRender=()=>{dirty=true;};
@@ -58,11 +58,6 @@ function crowdData(st){if(!shards.has(st.id)){
  shards.set(st.id,fetchRows.catch(e=>{shards.delete(st.id);throw e;}));if(shards.size>10)shards.delete(shards.keys().next().value);
  }return shards.get(st.id);}
 async function prepare(st,i=st.default){const info=(await describe(st))[i];await Promise.all([crowdData(st),...info.models.map(ref=>bytesFor(ref.file))]);}
-async function extra(i){if(i===selection||extraFrames.has(i))return;const gen=ticket,st=contextStation;
- const info=(await describe(st))[i];const g=new THREE.Group();const loaded=await Promise.all(info.models.map(model));g.add(...loaded);
- const r=dataset.platforms[i],[e,n,h]=r.centre_enu;g.position.set(e,h,-n);g.rotation.y=r.shell_local_x_heading_rad;g.updateMatrixWorld(true);
- if(gen!==ticket){disposeFrame(g);return;}scene.add(g);extraFrames.set(i,g);dirty=true;}
-function clearExtras(){for(const g of extraFrames.values())disposeFrame(g);extraFrames.clear();}
 async function model(ref){
  const parse=async()=>{
    const gltf=await loader.parseAsync(await bytesFor(ref.file),'');
@@ -115,16 +110,10 @@ function pointsFor(info){
 function local(a){return frame.localToWorld(vectors(a));}
 function applyView(name){
  if(!stageReady&&name!=='Overview')return;
- mode=name;trainCamera=null;network.visible=name==='Overview';for(const [k,b] of Object.entries(controls))b.setAttribute('aria-pressed',String(k===name));
+ mode=name;trainCamera=null;network.visible=name==='Overview';for(const [k,b] of Object.entries(controls))b.setAttribute('aria-pressed',String(!following&&k===name));
  if(name==='Overview'){overview();if(frame)frame.visible=false;paint();return;}
  frame.visible=true;status(contextStation.name+(record.static?' · static platform':''));
  if(name==='Platform'){pose(vectors(standing.position),vectors(standing.target));}
- if(name==='Doorway')pose(local([8,2.9,-4.1]),local([3,1.2,-1.35]));
- if(name==='Whole station'){
-   const box=new THREE.Box3().setFromObject(frame),c=box.getCenter(new THREE.Vector3());
-   const fit=box.getSize(new THREE.Vector3()).length()*.72/Math.min(1,camera.aspect);
-   pose(c.clone().add(vectors([-.8,.65,.72]).normalize().multiplyScalar(fit)),c);
- }
  if(name==='Stairs and link'||name==='Street entrance'){
    const entrance=name==='Street entrance',point=entrance?entryPoints.entrance:entryPoints.stairs;
    if(point){
@@ -135,7 +124,7 @@ function applyView(name){
      if(!entrance&&entryPoints.passageOnly)status(contextStation.name+(entryPoints.platformOnly?' · platform access view; stairs unavailable':' · access passage; stairs unavailable'));
    }
  }
- if(name==='Inside train'){
+ if(name==='Inside Train'){
    if(!nextTrain(true))return;
    baseline=null;trackCab();
  }
@@ -143,7 +132,7 @@ function applyView(name){
 }
 function trackCab(){
  const car=trains.carriage(selection);
- if(!car){if(mode==='Inside train'&&baseline){applyView('Platform');status(contextStation.name+' · train departed');}return;}
+ if(!car){if(mode==='Inside Train'&&baseline){applyView('Platform');status(contextStation.name+' · train departed');}return;}
  car.updateWorldMatrix(true,false);
  const a=car.localToWorld(vectors([.6,1.95,.2])),b=car.localToWorld(vectors([-7,1.7,.1]));
  if(!baseline){pose(a,b);}else{const delta=a.clone().sub(baseline);camera.position.add(delta);orbit.target.add(delta);orbit.update();}
@@ -151,19 +140,18 @@ function trackCab(){
 }
 function buttons(){
  for(const [k,b] of Object.entries(controls)){
-   b.disabled=k!=='Overview'&&(!stageReady||k==='Inside train'&&!calls().length||k==='Street entrance'&&!entryPoints?.entrance||k==='Stairs and link'&&!entryPoints?.stairs||k==='Doorway'&&record?.static);
+   b.disabled=!stageReady||(k==='Inside Train'&&!calls().length);
    b.title=b.disabled&&stageReady?'Not represented for this platform':'';
  }
- el('next').disabled=!stageReady||!calls().length;
 }
-function chooseStation(s){
+function chooseStation(s,i=s?.default){
  contextStation=s;meeting?.stationChanged(s);const sub=el('platform');sub.replaceChildren();
  if(!s){el('sub').hidden=true;return choosePlatform(-1);}
  for(const i of s.indices){const p=dataset.platforms[i];const label=platformLabel(p,dataset.net.lines);sub.add(new Option(label,String(i)));}
- sub.value=String(s.default);el('sub').hidden=s.indices.length<2;return choosePlatform(s.default);
+ sub.value=String(i);el('sub').hidden=s.indices.length<2;return choosePlatform(i);
 }
 async function choosePlatform(i){
- const my=++ticket;clearExtras();currentInfo=null;currentDoor=null;stageReady=false;selection=-1;buttons();disposeFrame(frame);frame=null;entryPoints=null;trainCamera=null;
+ const my=++ticket;currentInfo=null;currentDoor=null;stageReady=false;selection=-1;buttons();disposeFrame(frame);frame=null;entryPoints=null;trainCamera=null;
  applyView('Overview');if(trains)paint();dirty=true;
  if(i<0){status('Network overview');return;}
  status('Loading '+contextStation.name+'…');
@@ -171,8 +159,9 @@ async function choosePlatform(i){
  try{
   const target=contextStation.file;
   if(!descriptors.has(target))descriptors.set(target,gunzip(target,true).catch(e=>{descriptors.delete(target);throw e;}));
-  const info=(await descriptors.get(target))[i];currentInfo=info;
+  const info=(await descriptors.get(target))[i];
   if(my!==ticket)return;
+  currentInfo=info;
   const [built,rows]=await Promise.all([Promise.allSettled(info.models.map(model)),crowdData(contextStation)]);
   for(const r of built)if(r.status==='fulfilled')group.add(r.value);
   const fail=built.find(r=>r.status==='rejected');if(fail)throw fail.reason;
@@ -183,11 +172,10 @@ async function choosePlatform(i){
   stageReady=true;people.install(rows);currentDoor=meeting?.doorSetup(i,group,rows,common.tag[1]);buttons();meeting?.faceChanged(i);paint();applyView('Platform');status(contextStation.name+(record.static?' · static platform':''));
  }catch(e){disposeFrame(group);if(my===ticket){status('Could not load platform: '+e.message);console.error(e);}}
 }
-for(const name of viewNames){const b=document.createElement('button');controls[name]=b;b.textContent=name;b.setAttribute('aria-pressed',String(name==='Overview'));b.onclick=()=>applyView(name);el('views').append(b);}
+for(const name of viewNames){const b=document.createElement('button');controls[name]=b;b.textContent=name;b.setAttribute('aria-pressed',String(name==='Overview'));b.onclick=()=>applyView(name);el('views').insertBefore(b,el('follow'));}
 buttons();
 el('station').onchange=()=>chooseStation(dataset.stations.find(s=>s.id===el('station').value));
 el('platform').onchange=()=>choosePlatform(Number(el('platform').value));
-el('next').onclick=()=>{nextTrain();if(mode==='Inside train')applyView('Doorway');};
 el('play').onclick=()=>{playing=!playing;el('play').textContent=playing?'Pause':'Play';dirty=true;};
 el('speed').onclick=()=>{speed=speed===1?5:1;el('speed').textContent=speed+'×';};
 function displayTime(){const now=new Date(Math.floor(clock)*1000).toISOString().slice(11,19);if(now!==lastClock){lastClock=now;el('clock').textContent=now;}}
@@ -199,8 +187,8 @@ function allowStreet(st,g){
 function paint(){
  if(!trains)return;
  const pf=mode==='Overview'?-1:selection;
- stats=trains.paint(clock,pf,following?common.journey.trip:null,[...extraFrames.keys()]);
- if(people){const frames=new Map(extraFrames);if(frame&&pf>=0)frames.set(pf,frame);
+ stats=trains.paint(clock,pf,following?meeting.trip():null);
+ if(people){const frames=new Map();if(frame&&pf>=0)frames.set(pf,frame);
  const result=people.paint(clock,frames,allowStreet);peopleCount=result.count;
  if(result.overflow)throw Error('Passenger draw capacity exceeded');
  if(currentDoor)meeting.moveDoor(currentDoor,clock);
@@ -208,7 +196,7 @@ function paint(){
  dirty=true;
 }
 function tick(ms){
- if(playing&&trains){const dt=previousTime?Math.min(.25,(ms-previousTime)/1000):0;clock=start+(clock-start+dt*speed)%(end-start);meeting?.journeyTick();paint();if(mode==='Inside train'&&!following)trackCab();dirty=true;}
+ if(playing&&trains){const dt=previousTime?Math.min(.25,(ms-previousTime)/1000):0;clock=start+(clock-start+dt*speed)%(end-start);meeting?.journeyTick();paint();if(mode==='Inside Train'&&!following)trackCab();dirty=true;}
  meeting?.tick(ms);previousTime=ms;if(dirty){displayTime();renderer.render(scene,camera);dirty=false;}
  requestAnimationFrame(tick);
 }
@@ -222,15 +210,28 @@ async function startViewer(){
  common=await gunzip('passengers/common.json.gz',true);
  people=createPassengers(scene,{pax:common},trains);
  meeting=installMeeting({
-  THREE,dataset,common,camera,orbit,el,controls,scene,network,pose,status,applyView,overview,prepare,extra,clearExtras,
-  at:()=>({frame,selection,record,standing,stageReady,contextStation,currentInfo,clock,playing,speed,following,mode,peopleCount,stats,extraCount:extraFrames.size}),
+  THREE,dataset,common,camera,orbit,el,controls,scene,network,pose,status,applyView,prepare,
+  at:()=>({frame,selection,record,standing,stageReady,contextStation,currentInfo,clock,playing,speed,following,mode,peopleCount,stats}),
   setPlaying(v){playing=v;el('play').textContent=v?'Pause':'Play';},
-  setFollowing(v){following=v;baseline=null;},setTime(t){clock=Math.max(start,Math.min(end-.001,t));paint();},
-  async select(st,i=st.default){el('station').value=st.id;if(st!==contextStation||i===st.default){if(i===st.default)await chooseStation(st);else{await chooseStation(st);if(selection!==i){el('platform').value=String(i);await choosePlatform(i);}}}else{el('platform').value=String(i);await choosePlatform(i);}return stageReady&&selection===i;},
+  setFollowing(v){
+   following=v;baseline=null;el('follow').setAttribute('aria-pressed',String(v));
+   for(const [name,b] of Object.entries(controls))b.setAttribute('aria-pressed',String(!v&&name===mode));
+  },
+  setTraveller(person){people.setTraveller(person);},setTime(t){clock=Math.max(start,Math.min(end-.001,t));paint();},
+  async select(st,i=st.default){
+   el('station').value=st.id;
+   await chooseStation(st,i);
+   return stageReady&&selection===i;
+  },
   stopPending(){ticket++;},paint,local,personState:t=>people.tagState(t),refresh:requestRender
  });
- for(const k of ['station','speed','play','replay','follow'])el(k).disabled=false;
- paint();applyView('Overview');status('Network overview');tick(performance.now());
- requestAnimationFrame(()=>{performance.mark('network-first-frame');meeting.begin();});
+ paint();applyView('Overview');tick(performance.now());
+ await new Promise(resolve=>requestAnimationFrame(()=>{performance.mark('network-first-frame');resolve();}));
+ const initial=dataset.stations.find(st=>st.id==='940GZZLUSKS');
+ el('station').value=initial.id;
+ await chooseStation(initial);
+ if(stageReady)requestAnimationFrame(()=>performance.mark('platform-first-frame'));
+ for(const k of ['station','speed','play'])el(k).disabled=false;
+ meeting.refreshRoute();
 }
 startViewer().catch(e=>{status('Unable to open network: '+e.message);console.error(e);});

@@ -57,9 +57,12 @@ function legState(p, t) {
 
 const _m=new THREE.Matrix4(), _p=new THREE.Vector3();
 const people=[];const J=D.pax.journey;const tagP=D.pax.tag[1];let visibleIds=new Set();
+let sourceRows=[], traveller=null;
 function install(records){
+ sourceRows=records;
  people.length=0;const seen=new Set();
  for(const [index,p] of [...records,D.pax.tag]){if(seen.has(index))continue;seen.add(index);p.t0=p.legs[0][1];p.t1=p.legs.at(-1)[2];people.push(p);}
+ if(traveller)people.push(traveller);
  people.sort((a,b)=>a.t0-b.t0);
 }
 install([]);
@@ -77,7 +80,7 @@ function paint(t,frames,allowStreet){
  }
  const detMap=vehicles.detailed();
  for(const p of people){
-  if(p.t0>t)break; const held=p.tag&&t>p.t1&&t<=p.t1+4;
+  if(p.t0>t)break; const selected=traveller?p===traveller:!!p.tag;const held=selected&&t>p.t1&&t<=p.t1+4;
   if(t>p.t1&&!held)continue;
   const st=legState(p,held?p.t1:t);if(!st)continue;
   let F,G;
@@ -88,12 +91,12 @@ function paint(t,frames,allowStreet){
    F=_base.copy(c.car.matrix).multiply(_r.makeTranslation(-c.xc,0,0));G=geomOfTrain(det.ty);}
   const y=st.y==null?floorY(st.z,G):st.y;
   _m.copy(F).multiply(_r.makeTranslation(st.x,y,st.z)).multiply(_k.makeRotationY(st.yaw));
-  if(p.tag){tag.ok=true;tag.pos.setFromMatrixPosition(_m);tag.fwd.set(0,0,1).transformDirection(_m);tag.frame=st.frame;tag.type=st.type;}
+  if(selected){tag.ok=true;tag.pos.setFromMatrixPosition(_m);tag.fwd.set(0,0,1).transformDirection(_m);tag.frame=st.frame;tag.type=st.type;}
   const amp=st.type==='e' ||held ?0:Math.min(1,st.speed/1.2);
-  drawPerson(_m,p.s,p.c,p.b,amp>.05?gait(st.dist/1.5,amp):STAND,p.tag);
+  drawPerson(_m,p.s,p.c,p.b,amp>.05?gait(st.dist/1.5,amp):STAND,selected);
  }
  for(const {im} of Object.values(inst)){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;}
  return {count:nPeople,overflow:nPeopleLeftOut,tag};
 }
-return {install,paint,journey:J,tag,tagState:t=>legState(tagP,t)};
+return {install,paint,setTraveller(person){traveller=person;install(sourceRows);},journey:J,tag,tagState:t=>legState(tagP,t)};
 }
