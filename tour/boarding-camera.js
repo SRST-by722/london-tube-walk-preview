@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {stationNameShot} from './station-sign-camera.js?v=stationboard1';
 
 function doorwayX(person, threshold) {
   for (const [type, , , platform, path] of person.legs) {
@@ -42,7 +43,8 @@ function occupiedDoors(people, threshold) {
 // sightlines are tested against the actual loaded geometry once per stop.
 export function platformBoardingCamera(group, standing, eventRows, threshold = -1.4) {
   const doors = occupiedDoors(eventRows, threshold);
-  if (!doors.length) return null;
+  const nameShot = stationNameShot(group, standing, doors, threshold, {width:innerWidth,height:innerHeight});
+  if (nameShot?.doorX != null || !doors.length) return nameShot;
   const meshes=[], floors=[];
   group.updateMatrixWorld(true);
   group.traverse(obj => {
@@ -79,8 +81,11 @@ export function platformBoardingCamera(group, standing, eventRows, threshold = -
         ray.set(eye,direction);ray.far=.3;
         if(ray.intersectObjects(meshes,false).length){clear=false;break;}
       }
-      if(clear)return {eye,target:aim,doorX:x,alighting:door.alight,boarding:door.board};
+      if(clear){
+        const boarding={eye,target:aim,doorX:x,alighting:door.alight,boarding:door.board};
+        return nameShot ? {...nameShot,boardingShot:boarding} : boarding;
+      }
     }
   }
-  return null;
+  return nameShot;
 }

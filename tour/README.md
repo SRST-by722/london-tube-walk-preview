@@ -1,6 +1,6 @@
 # London Tube · Imperial Corridor
 
-The page opens on the network overview with playback paused and both journey endpoints empty. Select one of the nine line buttons to highlight its tracks through the corridor in the line colour. Select the same button again to clear the highlight. Search for a station, choose a platform and press **Go** to stand on it. You can change your selection while the camera stays where you left it.
+The page opens on the network overview with playback paused and both journey endpoints empty. Select one of the nine line buttons to highlight its tracks through the corridor in the line colour. Select the same button again to clear the highlight. Search for a station, choose a platform and press **Go** to face its station name sign. With playback running, the platform camera frames a door used by passengers where it can keep the sign in view. Where they are too far apart, the view moves from the sign to the door as the train arrives. You can change your selection while the camera stays where you left it.
 
 Choose **From** and **Destination**. The itinerary lists the scheduled train or trains, the intermediate stops and any interchange. **Start Journey** focuses on your passenger at the origin. Press **Play** to depart. A diamond marks the passenger before boarding and after alighting. Between stations the camera follows the highlighted train from outside. At each scheduled stop the view moves onto the platform so you can watch your train arrive, open its doors and leave.
 

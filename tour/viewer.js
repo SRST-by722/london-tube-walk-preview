@@ -4,7 +4,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {platformCamera} from './platform-camera.js';
-import {platformBoardingCamera} from './boarding-camera.js?v=platformride1';
+import {platformBoardingCamera} from './boarding-camera.js?v=stationboard1';
 import {passengerCabinCamera} from './passenger-cabin-camera.js?v=platformride1';
 import {filterCutaway} from './soil.mjs';
 import {createPassengers} from './passengers.js?v=platformride1';
@@ -36,6 +36,8 @@ const shared=new Map(),descriptors=new Map();
 const controls={};
 let dataset, trains, frame, standing, stopCamera, record, anchor, contextStation, selection=-1, ticket=0;
 let stationRows=[], stopCameraEvent=null, defaultStopCamera=null, serviceIndices;
+let serviceShot=null, platformDocked=false, platformViewStart=0;
+let selectedCalls=[];
 let clock=28500, playing=false, speed=1, mode='Overview', baseline=null, stats, previousTime=0,dirty=true;
 let meeting,people,common,following=false,peopleCount=0,followTask=null;
 const shards=new Map(),bytesCache=new Map(),descriptorCache=descriptors;
@@ -43,7 +45,11 @@ let currentDoor=null,currentInfo=null;
 let cabinTrip=null,entryPoints, lastClock='', stageReady=false;
 const requestRender=()=>{dirty=true;};
 orbit.addEventListener('change',requestRender);
-function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(mode==='Overview'&&!following)overview();dirty=true;}
+orbit.addEventListener('start',()=>{platformDocked=false;});
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+ if(mode==='Overview'&&!following)overview();
+ if(frame&&stageReady){defaultStopCamera=null;stopCameraEvent=null;serviceShot=null;if(platformDocked)applyView('Platform');}
+ dirty=true;}
 function pose(a,b){camera.position.copy(a);orbit.target.copy(b);orbit.update();dirty=true;}
 function overview(){const ratio=Math.min(1,camera.aspect);pose(vectors([0,6800,7100]).multiplyScalar(1.28/ratio),zero);}
 function status(text){el('status').textContent=text;}
@@ -83,7 +89,8 @@ async function model(ref){
  const clone=(await shared.get(ref.file)).clone(true);clone.userData.sharedBranch=true;return clone;
 }
 const start=28500,end=32400;
-function calls(){return dataset.events.filter(e=>e.platform===selection&&e.arrive<=end&&e.depart>=start);}
+function calls(){return selectedCalls;}
+function browseCall(){return selectedCalls.find(event=>event.depart+12>=clock);}
 function nextTrain(inside=false){
  const stops=calls().sort((a,b)=>a.arrive-b.arrive);if(!stops.length)return false;
  const near=stops.find(e=>inside?clock>=e.arrive&&clock<=e.depart:false);
@@ -118,25 +125,43 @@ function platformArrivalCamera(group,standingPose){
  return {eye:vectors(standingPose.position),target:group.localToWorld(vectors([lookX,y+1.25,z*.35]))};
 }
 function cameraForService(event){
- if(event!==stopCameraEvent){
+ if(!serviceShot || event!==stopCameraEvent){
    stopCameraEvent=event;
-   const index=serviceIndices.get(event);
-   const riders=stationRows.filter(([,person])=>person.e===index).map(([,person])=>person);
-   const threshold=common.geom[common.platform_geom[selection]].thresh_z;
-   stopCamera=platformBoardingCamera(frame,standing,riders,threshold)||defaultStopCamera;
+   // Olympia has signage and a platform, but no scheduled passenger geometry.
+   const threshold=common.geom[common.platform_geom[selection]]?.thresh_z;
+   if(event){
+     const index=serviceIndices.get(event);
+     const riders=stationRows.filter(([,person])=>person.e===index).map(([,person])=>person);
+     serviceShot=platformBoardingCamera(frame,standing,riders,threshold);
+   }else serviceShot=null;
+   if(!serviceShot){
+     defaultStopCamera??=platformBoardingCamera(frame,standing,[],threshold)||platformArrivalCamera(frame,standing);
+     serviceShot=defaultStopCamera;
+   }
+ }
+ stopCamera=serviceShot;
+ // If the active door is too far from a readable sign, show the sign on
+ // approach and ease to the door before it opens.
+ const transitionStart=event?Math.max(event.arrive-5,platformDocked?platformViewStart+2:-Infinity):Infinity;
+ if(event&&serviceShot.boardingShot&&clock>transitionStart){
+   const u=Math.min(1,(clock-transitionStart)/4), t=u*u*(3-2*u);
+   stopCamera={...serviceShot.boardingShot,eye:serviceShot.eye.clone().lerp(serviceShot.boardingShot.eye,t),
+     target:serviceShot.target.clone().lerp(serviceShot.boardingShot.target,t)};
  }
  return stopCamera;
 }
 function applyView(name){
  if(!stageReady&&name!=='Overview')return;
  rideTrack?.hide();
- mode=name;cabinTrip=null;network.visible=name==='Overview';viewButtons();
+ mode=name;platformDocked=false;cabinTrip=null;network.visible=name==='Overview';viewButtons();
  if(name==='Overview'){overview();if(frame)frame.visible=false;paint();return;}
  frame.visible=true;status(contextStation.name+(record.static?' · static platform':''));
  if(name==='Platform'){
-   const upcoming=!following&&calls().sort((a,b)=>a.arrive-b.arrive).find(e=>e.depart>=clock);
-   if(upcoming){const shot=cameraForService(upcoming);pose(shot.eye,shot.target);}
-   else pose(vectors(standing.position),vectors(standing.target));
+   if(!following){
+     platformDocked=true;platformViewStart=clock;
+     const upcoming=browseCall();
+     const shot=cameraForService(upcoming);pose(shot.eye,shot.target);
+   }else pose(vectors(standing.position),vectors(standing.target));
  }
  if(name==='Stairs and link'||name==='Street entrance'){
    const entrance=name==='Street entrance',point=entrance?entryPoints.entrance:entryPoints.stairs;
@@ -208,8 +233,9 @@ async function chooseStation(st,i=st?.default,cause='browse'){
    group.position.copy(transform.position);group.quaternion.copy(transform.quaternion);group.updateMatrixWorld(true);
    const nextStanding=platformCamera(group);
    disposeFrame(frame);scene.add(group);frame=group;contextStation=st;selection=i;currentInfo=info;
-   standing=nextStanding;stationRows=rows;stopCameraEvent=null;
-   defaultStopCamera=platformArrivalCamera(group,standing);stopCamera=defaultStopCamera;
+   standing=nextStanding;stationRows=rows;stopCameraEvent=null;serviceShot=null;
+   defaultStopCamera=null;stopCamera=platformArrivalCamera(group,standing);
+   selectedCalls=dataset.events.filter(e=>e.platform===i&&e.arrive<=end&&e.depart>=start).sort((a,b)=>a.arrive-b.arrive);
    record=dataset.platforms[i];entryPoints=pointsFor(info);stageReady=true;
    people.install(rows);currentDoor=meeting?.doorSetup(i,group,rows,common.tag[1]);
    stationControls(st,i);buttons();applyView('Platform');paint();
@@ -277,6 +303,10 @@ function paint(){
  if(traveller&&frame)frame.visible=traveller.frame===selection||ridingAtPlatform;
  const frames=new Map();if(frame?.visible&&pf>=0)frames.set(pf,frame);
  if(ridingAtPlatform)cameraForService(stop.event);
+ else if(!following&&platformDocked&&frame?.visible&&mode==='Platform'&&playing){
+   if(clock<platformViewStart)platformViewStart=clock;
+   const shot=cameraForService(browseCall());pose(shot.eye,shot.target);
+ }
  const crowdCamera=ridingAtPlatform||(!following&&mode==='Platform'&&frame?.visible&&camera.position.distanceToSquared(stopCamera.eye)<.01)?stopCamera:null;
  if(crowdCamera)crowdCamera.clearance=camera.aspect<.85?1.8:.9;
  const result=people.paint(clock,frames,allowStreet,trip?stationFrame:null,crowdCamera);peopleCount=result.count;
