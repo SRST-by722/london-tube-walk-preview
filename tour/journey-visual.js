@@ -10,6 +10,7 @@ export function createJourneyVisual(marker, map) {
   const point = new THREE.Vector3();
   const projected = new THREE.Vector3();
   const centre = new THREE.Vector3();
+  const worldToCar = new THREE.Matrix4();
   let hasPoint = false;
 
   function resetTint() {
@@ -58,9 +59,17 @@ export function createJourneyVisual(marker, map) {
       point.setFromMatrixPosition(middle.matrix);
       if (platformTarget) {
         let nearest = Infinity;
-        for (const {car} of train.cars) {
+        for (const {car,xa,xb} of train.cars) {
           if (!car.visible) continue;
-          centre.setFromMatrixPosition(car.matrix);
+          // Anchor over the part of the real carriage beside the watched door.
+          // Its midpoint can lie past the edge of a close platform shot.
+          worldToCar.copy(car.matrix).invert();
+          centre.copy(platformTarget).applyMatrix4(worldToCar);
+          const halfLength=(xb-xa)/2-.3;
+          centre.x=THREE.MathUtils.clamp(centre.x,-halfLength,halfLength);
+          centre.z=THREE.MathUtils.clamp(centre.z,-1.15,1.15);
+          centre.y=2.85;
+          centre.applyMatrix4(car.matrix);
           const distance = centre.distanceToSquared(platformTarget);
           if (distance < nearest) {
             nearest = distance;
@@ -68,7 +77,7 @@ export function createJourneyVisual(marker, map) {
           }
         }
       }
-      point.y += platformTarget ? 3.05 : 4.4;
+      if (!platformTarget) point.y += 4.4;
     } else {
       point.copy(tag.pos);
       point.y += 2.1;
