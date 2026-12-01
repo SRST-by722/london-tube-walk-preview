@@ -7,7 +7,7 @@ import {platformCamera} from './platform-camera.js';
 import {filterCutaway} from './soil.mjs';
 import {createPassengers} from './passengers.js?v=routes4';
 import {installMeeting} from './meeting.js?v=routes4';
-import {createTrains} from './trains.js?v=routes4';
+import {createTrains} from './trains.js?v=cab1';
 
 const el=id=>document.getElementById(id);
 const viewNames=['Platform','Inside Train'];
@@ -30,7 +30,7 @@ let clock=28500, playing=false, speed=1, mode='Overview', baseline=null, stats, 
 let meeting,people,common,following=false,peopleCount=0,followTask=null;
 const shards=new Map(),bytesCache=new Map(),descriptorCache=descriptors;
 let currentDoor=null,currentInfo=null;
-let trainCamera=null,entryPoints, lastClock='', stageReady=false;
+let cabinTrip=null,entryPoints, lastClock='', stageReady=false;
 const requestRender=()=>{dirty=true;};
 orbit.addEventListener('change',requestRender);
 function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(mode==='Overview')overview();dirty=true;}
@@ -90,7 +90,7 @@ function nextTrain(inside=false){
  const near=stops.find(e=>inside?clock>=e.arrive&&clock<=e.depart:false);
  const chosen=near||stops.find(e=>e.arrive>clock+(inside?0:12.1))||stops[0];
  clock=Math.max(start,inside?Math.max(clock>=chosen.arrive&&clock<=chosen.depart?clock:chosen.arrive,chosen.open[0]):chosen.arrive-12);
- paint();dirty=true;return true;
+ paint();dirty=true;return chosen;
 }
 function targets(pattern){
  const boxes=[];frame.traverse(o=>{if(o.isMesh&&pattern.test(o.name))boxes.push(new THREE.Box3().setFromObject(o));});
@@ -110,7 +110,7 @@ function pointsFor(info){
 function local(a){return frame.localToWorld(vectors(a));}
 function applyView(name){
  if(!stageReady&&name!=='Overview')return;
- mode=name;trainCamera=null;network.visible=name==='Overview';for(const [k,b] of Object.entries(controls))b.setAttribute('aria-pressed',String(!following&&k===name));
+ mode=name;cabinTrip=null;network.visible=name==='Overview';for(const [k,b] of Object.entries(controls))b.setAttribute('aria-pressed',String(!following&&k===name));
  if(name==='Overview'){overview();if(frame)frame.visible=false;paint();return;}
  frame.visible=true;status(contextStation.name+(record.static?' · static platform':''));
  if(name==='Platform'){pose(vectors(standing.position),vectors(standing.target));}
@@ -125,18 +125,20 @@ function applyView(name){
    }
  }
  if(name==='Inside Train'){
-   if(!nextTrain(true))return;
+   const stop=nextTrain(true);
+   if(!stop)return;
+   cabinTrip=stop.trip;
    baseline=null;trackCab();
  }
  dirty=true;
 }
 function trackCab(){
- const car=trains.carriage(selection);
- if(!car){if(mode==='Inside Train'&&baseline){applyView('Platform');status(contextStation.name+' · train departed');}return;}
+ const car=trains.carriage(cabinTrip);
+ if(!car){applyView('Platform');status(contextStation.name+' · train outside platform view');return;}
  car.updateWorldMatrix(true,false);
  const a=car.localToWorld(vectors([.6,1.95,.2])),b=car.localToWorld(vectors([-7,1.7,.1]));
  if(!baseline){pose(a,b);}else{const delta=a.clone().sub(baseline);camera.position.add(delta);orbit.target.add(delta);orbit.update();}
- baseline=a;trainCamera=car;
+ baseline=a;
 }
 function buttons(){
  for(const [k,b] of Object.entries(controls)){
@@ -151,7 +153,7 @@ function chooseStation(s,i=s?.default){
  sub.value=String(i);el('sub').hidden=s.indices.length<2;return choosePlatform(i);
 }
 async function choosePlatform(i){
- const my=++ticket;currentInfo=null;currentDoor=null;stageReady=false;selection=-1;buttons();disposeFrame(frame);frame=null;entryPoints=null;trainCamera=null;
+ const my=++ticket;currentInfo=null;currentDoor=null;stageReady=false;selection=-1;buttons();disposeFrame(frame);frame=null;entryPoints=null;
  applyView('Overview');if(trains)paint();dirty=true;
  if(i<0){status('Network overview');return;}
  status('Loading '+contextStation.name+'…');

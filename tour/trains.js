@@ -28,6 +28,7 @@ const HEAD_AHEAD = D.pilot.rule.head_ahead_of_centre_m;
 const plats=D.pilot.platforms;const isCut=i=>plats[i]?.template==='open_cutting';
 const zonesByPattern = {}; for (const [i, pf] of plats.entries()) for (const pid of (pf.patterns || [pf.pattern])) (zonesByPattern[pid] ||= []).push({ s: pf.s_c_by_pattern ? pf.s_c_by_pattern[pid] : pf.s_c_m, i, rev: !!(pf.travel_sign_by_pattern && pf.travel_sign_by_pattern[pid] === -1) });   // rev: this service runs against the platform's reference direction (a terminal track is used both ways)
 const trips = D.pilot.trips; const nTrips = trips.length;
+const tripIndex = new Map(trips.map((trip, i) => [trip.id, i]));
 const evByTripPlat = {}; for (const [i, e] of D.events.entries()) evByTripPlat[e.trip + '|' + e.platform] = i;
 // two train assets: 'deep' and 'sub' (sub-surface). An asset's moving door leaves are on its -z side, so a train runs with its +x end
 // trailing where the platform is on the right of travel, and leading where it is on the left.
@@ -90,6 +91,9 @@ for(const stock of Object.values(distant))stock.clear(); const want=new Map(); c
 for(const stock of Object.values(distant))stock.finish();
 return stats;
 }
-function carriage(i) { for(const [k,det] of activeDetailed) {const e=evByTripPlat[trips[k].id+'|'+i];if(e!==undefined)return det.cars[Math.floor(det.cars.length/2)].car;}return null;}
+function carriage(tripId) {
+  const train = activeDetailed.get(tripIndex.get(tripId));
+  return train ? train.cars[Math.floor(train.cars.length / 2)].car : null;
+}
 return {paint,carriage,detailed:()=>new Map([...activeDetailed].map(([k,v])=>[trips[k].id,v]))};
 }
