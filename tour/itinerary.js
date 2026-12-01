@@ -1,7 +1,7 @@
 // Stops come from the particular simulated service ridden on each leg.
 export function itineraryLegs(data, rides) {
   const names = new Map(data.stations.map(s => [s.id,s.name]));
-  const lines = new Map(data.net.lines.map(l => [l.id,l.name]));
+  const lines = new Map(data.net.lines.map(l => [l.id,l]));
   return rides.map(ride => {
     const stops = data.events
       .filter(e => e.trip === ride.trip && e.arrive >= ride.board.arrive && e.arrive <= ride.alight.arrive)
@@ -9,7 +9,8 @@ export function itineraryLegs(data, rides) {
       .map(e => ({name:names.get(data.platforms[e.platform].station_id), arrive:e.arrive, depart:e.depart}));
     const platform = data.platforms[ride.board.platform];
     const direction = platform.direction?.split('_').find(word => /^(north|south|east|west)bound$/.test(word));
-    return {line:lines.get(ride.line), direction, stops};
+    const line=lines.get(ride.line);
+    return {line:line.name,colour:line.colour,direction,stops};
   });
 }
 export function locationAt(legs, legIndex, t, complete=false) {
@@ -34,27 +35,47 @@ function node(tag, text, cls) {
   if(cls)elem.className=cls;
   return elem;
 }
+function badge(leg) {
+  const label=node('span',leg.line,'line-badge');
+  const [r,g,b]=leg.colour.match(/[0-9a-f]{2}/gi).map(hex=>{
+    const channel=parseInt(hex,16)/255;
+    return channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4;
+  });
+  label.style.backgroundColor=leg.colour;
+  label.style.color=(.2126*r+.7152*g+.0722*b)>.179?'#000':'#fff';
+  return label;
+}
 export function installItinerary(data, element) {
   const toggle=element.querySelector('button'), body=element.querySelector('.itinerary-body');
   const summary=element.querySelector('.journey-summary'), current=element.querySelector('.journey-current');
+  const compact=node('div',null,'journey-lines');
+  element.insertBefore(compact,current);
   let legs=[],rows=[],lastKey='';
   function expand(open){body.hidden=!open;toggle.setAttribute('aria-expanded',String(open));}
   toggle.onclick=()=>expand(body.hidden);
   expand(!matchMedia('(max-width: 720px)').matches);
   function show(rides, message) {
-    legs=itineraryLegs(data,rides);rows=[];lastKey='';body.replaceChildren();body.scrollTop=0;
+    legs=itineraryLegs(data,rides);rows=[];lastKey='';body.replaceChildren();compact.replaceChildren();body.scrollTop=0;
     if(!legs.length){summary.textContent='Journey';current.textContent=message;return;}
     const start=legs[0].stops[0],end=legs.at(-1).stops.at(-1);
     summary.textContent=start.name+' → '+end.name;
     current.textContent='Route preview · '+Math.max(1,Math.round((end.arrive-start.depart)/60))+' min';
     legs.forEach((leg,i)=>{
-      const title=node('h3',leg.line+(leg.direction?' · '+leg.direction:''));body.append(title);
-      const list=node('ol',null,'stop-list');body.append(list);
+      if(i)compact.append(node('span','→','change-arrow'));
+      compact.append(badge(leg));
+      const title=node('h3');title.append(badge(leg));
+      if(leg.direction)title.append(' · '+leg.direction);
+      body.append(title);
+      const list=node('ol',null,'stop-list');list.style.setProperty('--line-colour',leg.colour);body.append(list);
       const stopRows=[];
       leg.stops.forEach((stop,index)=>{
         const row=node('li'), name=node('span',stop.name),time=node('time',hhmm(index===0?stop.depart:stop.arrive));
         row.append(name,time);list.append(row);stopRows.push(row);
-        if(i>0&&index===0)row.append(node('small','Change trains'));
+        if(i>0&&index===0){
+          const transfer=node('small',null,'transfer-lines');
+          transfer.append('Change from ',badge(legs[i-1]),' to ',badge(leg));
+          row.append(transfer);
+        }
       });
       rows.push(stopRows);
     });

@@ -1,5 +1,5 @@
-import {installItinerary} from './itinerary.js?v=routes2';
-import {createPlanner,ridePassenger} from './journey-planner.js?v=routes1';
+import {installItinerary} from './itinerary.js?v=routes3';
+import {createPlanner,ridePassenger} from './journey-planner.js?v=routes3';
 import {platformLabel} from './platform-label.js';
 import {doorSetup,moveDoor} from './street-doors.js';
 

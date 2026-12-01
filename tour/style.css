@@ -29,3 +29,13 @@ header#tools{left:12px;top:12px;right:auto;max-width:calc(100% - 24px)}#hide{poi
  #status{max-width:53vw}
  body:has(#itinerary-toggle[aria-expanded=true]) #card{max-height:calc(65dvh - 180px)}
 }
+.line-badge{display:inline-block;padding:1px 6px;border-radius:3px;border:1px solid #ffffff66;font-size:11px;line-height:1.45;font-weight:650}
+.journey-lines{padding:3px 12px 1px;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.journey-lines:empty,#itinerary-toggle[aria-expanded=true]+.journey-lines{display:none}
+.change-arrow{color:#c4d0d0}
+.stop-list{border-left:4px solid var(--line-colour);box-shadow:-1px 0 0 #b4c4c766}
+.stop-list li:before{left:-20px;border-color:var(--line-colour);background:#f4f8f8;box-shadow:0 0 0 1px #c4d1d2}
+.stop-list li[data-state=between]:before{border-color:var(--line-colour);box-shadow:0 0 0 2px #b8f2da}
+.stop-list li[data-state=at]:before,.stop-list li[data-state=complete]:before{background:var(--line-colour);border-color:#fff;box-shadow:0 0 0 2px var(--line-colour),0 0 0 3px #e1eeea}
+.transfer-lines{padding:3px 0;font-size:11px}
+.transfer-lines .line-badge{font-size:10px}
