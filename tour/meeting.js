@@ -177,10 +177,16 @@ export function installMeeting(api) {
   if(at().record?.id===J.alight.platform&&t>=J.alight.cross_s-1.8&&t<=J.alight.cross_s+3.4){
    pose(local([J.door_x_m+2.4,2.5,-3.65]),local([J.door_x_m-1.3,1.45,-.85]));return;
   }
-  const inCar=tag.frame<0,f=(inCar&&tag.aisle?tag.aisle:tag.fwd).clone();f.y=0;if(f.lengthSq()<.01)return;f.normalize();
-  const eye=tag.pos.clone().addScaledVector(f,inCar?-2.55:-2.15);eye.y+=inCar?1.63:1.78;
-  if(inCar)eye.add(new T.Vector3(-f.z,0,f.x).multiplyScalar(.30));
-  const look=tag.pos.clone().addScaledVector(f,inCar?2.25:.65);look.y+=inCar?1.45:1.26;pose(eye,look);
+  const inCar=tag.frame<0;
+  const forward=tag.fwd.clone();
+  forward.y=0;
+  if(forward.lengthSq()<.01)return;
+  forward.normalize();
+  const eye=tag.pos.clone().addScaledVector(forward,inCar?-1.45:-2.15);
+  eye.y+=inCar?1.63:1.78;
+  const look=tag.pos.clone().addScaledVector(forward,.65);
+  look.y+=1.26;
+  pose(eye,look);
  }
  function journeyTick(){if(!at().following)return;const t=at().clock;
   if(!journeySwap)api.status(t>J.board.depart_s?'Riding to Knightsbridge':'South Kensington · passenger journey');

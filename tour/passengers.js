@@ -88,8 +88,7 @@ function paint(t,frames,allowStreet){
    F=_base.copy(c.car.matrix).multiply(_r.makeTranslation(-c.xc,0,0));G=geomOfTrain(det.ty);}
   const y=st.y==null?floorY(st.z,G):st.y;
   _m.copy(F).multiply(_r.makeTranslation(st.x,y,st.z)).multiply(_k.makeRotationY(st.yaw));
-  if(p.tag){tag.ok=true;tag.pos.setFromMatrixPosition(_m);tag.fwd.set(0,0,1).transformDirection(_m);tag.frame=st.frame;tag.type=st.type;
-   if(st.frame<0){tag.aisle??=new THREE.Vector3();tag.aisle.set(1,0,0).transformDirection(F);}}
+  if(p.tag){tag.ok=true;tag.pos.setFromMatrixPosition(_m);tag.fwd.set(0,0,1).transformDirection(_m);tag.frame=st.frame;tag.type=st.type;}
   const amp=st.type==='e' ||held ?0:Math.min(1,st.speed/1.2);
   drawPerson(_m,p.s,p.c,p.b,amp>.05?gait(st.dist/1.5,amp):STAND,p.tag);
  }

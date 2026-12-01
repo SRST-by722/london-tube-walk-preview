@@ -5,8 +5,8 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {platformCamera} from './platform-camera.js';
 import {filterCutaway} from './soil.mjs';
-import {createPassengers} from './passengers.js';
-import {installMeeting} from './meeting.js';
+import {createPassengers} from './passengers.js?v=meeting2';
+import {installMeeting} from './meeting.js?v=meeting2';
 import {createTrains} from './trains.js';
 
 const el=id=>document.getElementById(id);
