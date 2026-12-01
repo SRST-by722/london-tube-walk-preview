@@ -2,6 +2,7 @@ import {installItinerary} from './itinerary.js?v=routes4';
 import {createPlanner,ridePassenger} from './journey-planner.js?v=routes4';
 import {platformLabel} from './platform-label.js';
 import {doorSetup,moveDoor} from './street-doors.js';
+import {indexRideCalls,callsForRide,rideCallAt} from './ride-stops.js?v=platformride1';
 
 export function installMeeting(api) {
  const {THREE:T,dataset:data,el,common,at,local,pose}=api;
@@ -16,6 +17,8 @@ export function installMeeting(api) {
  let line=null,viewRevision=0;
  const renderedSupport=new WeakMap();
  const J=common.journey, planner=createPlanner(data);
+ const callsByTrip=indexRideCalls(data.events);
+ const patternsByTrip=new Map(data.trips.map(trip=>[trip.id,trip.pattern]));
  const from=el('from'),destination=el('destination'),note=el('route-note');
  const narrow=matchMedia('(max-width: 720px)');
  const itinerary=installItinerary(data,el('itinerary'),()=>{if(narrow.matches)panel(false);});
@@ -127,9 +130,35 @@ export function installMeeting(api) {
    if(revision===viewRevision&&session===journey)api.status('Platform unavailable · '+error.message);
   });
  }
+ function prepPlatform(platform){
+  if(platform==null)return;
+  const st=stations.get(data.platforms[platform].station_id);
+  api.prepare(st,platform).catch(()=>{});
+ }
+ function syncRideStop(seconds){
+  const {call,phase}=rideCallAt(session.calls,seconds);
+  const event=call.event,platform=event.platform;
+  const changed=call.index!==session.callIndex;
+  if(changed){
+   session.callIndex=call.index;
+   session.platform=platform;
+   prepPlatform(session.calls[call.index+1]?.event.platform);
+  }
+  if(changed||phase!==session.stopPhase){
+   session.stopPhase=phase;
+   const record=data.platforms[platform];
+   session.stop=phase?{
+    platform,event,phase,first:call.first,terminal:call.terminal,
+    direction:record.direction?.split('_').find(word=>/^(north|south|east|west)bound$/.test(word))||record.direction,
+    travelSign:record.travel_sign_by_pattern?.[patternsByTrip.get(event.trip)]===-1?-1:1,
+    stationName:stations.get(record.station_id).name
+   }:null;
+  }
+  return changed;
+ }
  function setLeg(index,previousEnd){
   const leg=session.legs[index];
-  session.index=index;session.arriving=false;session.platform=leg.board.platform;
+  session.index=index;session.calls=callsForRide(callsByTrip,leg);session.callIndex=-1;
   if(session.original){api.setTraveller(null);session.endTime=J.t_end_s;}
   else {
    const person=ridePassenger(data,common,leg);
@@ -142,11 +171,9 @@ export function installMeeting(api) {
    }
    session.person=person;api.setTraveller(person);session.endTime=person.t1;
   }
-  const next=stations.get(data.platforms[leg.alight.platform].station_id);
-  api.prepare(next,leg.alight.platform).catch(()=>{});
+  syncRideStop(previousEnd??(session.original?J.t_start_s:session.person.t0));
   if(index+1<session.legs.length){
-   const connection=session.legs[index+1].board.platform;
-   api.prepare(stations.get(data.platforms[connection].station_id),connection).catch(()=>{});
+   prepPlatform(session.legs[index+1].board.platform);
   }
  }
  function reportJourney(){
@@ -157,8 +184,12 @@ export function installMeeting(api) {
   if(session.done){api.status(target+' · journey complete');return;}
   if(!at().playing){api.status(origin+' → '+target+' · press Play');return;}
   if(t<leg.board.depart)api.status((session.index?'Change at ':'')+origin+' · boarding');
-  else if(t<leg.alight.arrive)api.status('Riding to '+target);
-  else api.status(target+' · alighting');
+  else if(t>=leg.alight.arrive)api.status(target+' · alighting');
+  else if(session.stop){
+   const stop=session.stop;
+   const verb=stop.phase==='approach'?'Arriving at ':stop.phase==='dwell'?'Stopped at ':'Leaving ';
+   api.status(verb+stop.stationName);
+  }else api.status('Riding to '+stations.get(data.platforms[session.platform].station_id).name);
  }
  function startJourney(){
   if(!chosen)return;
@@ -186,7 +217,7 @@ export function installMeeting(api) {
   if(session?.original&&at().record?.id===J.alight.platform&&t>=J.alight.cross_s-1.8&&t<=J.alight.cross_s+3.4){
    pose(local([J.door_x_m+2.4,2.5,-3.65]),local([J.door_x_m-1.3,1.45,-.85]));return;
   }
-  if(tag.frame<0){api.focusRide(tag,session.legs[session.index].trip);return;}
+  if(tag.frame<0){api.focusRide(tag,session.legs[session.index].trip,session.stop);return;}
   const forward=tag.fwd.clone();
   forward.y=0;
   if(forward.lengthSq()<.01)return;
@@ -199,11 +230,8 @@ export function installMeeting(api) {
  }
  function journeyTick(){
   if(!session||session.done)return;
-  const t=at().clock,leg=session.legs[session.index];
-  if(!session.arriving&&t>=leg.alight.arrive-(session.original?14:12)){
-   session.arriving=true;session.platform=leg.alight.platform;
-   showJourneyPlatform();
-  }
+  const t=at().clock;
+  if(syncRideStop(t))showJourneyPlatform();
   if(t>=session.endTime){
    if(session.index+1<session.legs.length){
     setLeg(session.index+1,session.endTime);
@@ -238,6 +266,6 @@ export function installMeeting(api) {
  canvas.addEventListener('pointerup',()=>origin=null);
  canvas.addEventListener('pointercancel',()=>origin=null);
  canvas.addEventListener('wheel',detach,{passive:true,capture:true});
- return {tick,refreshRoute,active:()=>!!session,trip:()=>session?.legs[session.index]?.trip??null,platform:()=>session?.platform??-1,detach,stationChanged,faceChanged,journeyTick,followPose,supported,
+ return {tick,refreshRoute,active:()=>!!session,trip:()=>session?.legs[session.index]?.trip??null,platform:()=>session?.platform??-1,rideStop:()=>session?.stop??null,detach,stationChanged,faceChanged,journeyTick,followPose,supported,
   doorSetup(i,g,rows,tag){const pid=data.platforms[i].id;return doorSetup(pid,i,g,rows,tag,common.streetDoors[pid]);},moveDoor};
 }

@@ -9,6 +9,7 @@ export function createJourneyVisual(marker, map) {
   const tints = new Map();
   const point = new THREE.Vector3();
   const projected = new THREE.Vector3();
+  const centre = new THREE.Vector3();
   let hasPoint = false;
 
   function resetTint() {
@@ -47,7 +48,7 @@ export function createJourneyVisual(marker, map) {
       }
     });
   }
-  function updateTarget(tag, train, trip) {
+  function updateTarget(tag, train, trip, platformTarget) {
     hasPoint = !!tag?.ok;
     const riding = hasPoint && tag.frame < 0 && !!train;
     selectTrain(riding ? train : null, riding ? trip : null);
@@ -55,7 +56,19 @@ export function createJourneyVisual(marker, map) {
     if (riding) {
       const middle = train.cars[Math.floor(train.cars.length/2)].car;
       point.setFromMatrixPosition(middle.matrix);
-      point.y += 4.4;
+      if (platformTarget) {
+        let nearest = Infinity;
+        for (const {car} of train.cars) {
+          if (!car.visible) continue;
+          centre.setFromMatrixPosition(car.matrix);
+          const distance = centre.distanceToSquared(platformTarget);
+          if (distance < nearest) {
+            nearest = distance;
+            point.copy(centre);
+          }
+        }
+      }
+      point.y += platformTarget ? 3.05 : 4.4;
     } else {
       point.copy(tag.pos);
       point.y += 2.1;

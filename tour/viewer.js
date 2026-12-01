@@ -6,11 +6,11 @@ import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {platformCamera} from './platform-camera.js';
 import {filterCutaway} from './soil.mjs';
 import {createPassengers} from './passengers.js?v=explore1';
-import {installMeeting} from './meeting.js?v=explore1';
+import {installMeeting} from './meeting.js?v=platformride1';
 import {createTrains} from './trains.js?v=explore1';
 
 import {createLineOverview} from './line-overview.js?v=explore1';
-import {createJourneyVisual} from './journey-visual.js?v=explore1';
+import {createJourneyVisual} from './journey-visual.js?v=platformride1';
 import {createRideTrack} from './ride-track.js?v=explore1';
 
 const el=id=>document.getElementById(id);
@@ -32,7 +32,7 @@ let lineOverview,rideTrack;
 const platformFrames=new Map();
 const shared=new Map(),descriptors=new Map();
 const controls={};
-let dataset, trains, frame, standing, record, anchor, contextStation, selection=-1, ticket=0;
+let dataset, trains, frame, standing, stopCamera, record, anchor, contextStation, selection=-1, ticket=0;
 let clock=28500, playing=false, speed=1, mode='Overview', baseline=null, stats, previousTime=0,dirty=true;
 let meeting,people,common,following=false,peopleCount=0,followTask=null;
 const shards=new Map(),bytesCache=new Map(),descriptorCache=descriptors;
@@ -104,6 +104,16 @@ function pointsFor(info){
  return {entrance:entrance||streetFallback,stairs:stairs||vectors(standing.target),street:n.S?toWorld(n.S):null,approachOnly:!entrance,passageOnly:!n.A&&!stairMesh,platformOnly:!stairs};
 }
 function local(a){return frame.localToWorld(vectors(a));}
+function platformArrivalCamera(group,standingPose){
+ const {localFoot,bounds}=standingPose.audit;
+ const [x,y,z]=localFoot;
+ const centreX=(bounds.min[0]+bounds.max[0])/2;
+ const lookDistance=Math.min(20,(bounds.max[0]-bounds.min[0])/3);
+ // Look diagonally down the platform towards the train's door side from a
+ // tested standing spot. A fixed eye makes the train's approach and stop visible.
+ const lookX=x+(x>=centreX?-lookDistance:lookDistance);
+ return {eye:vectors(standingPose.position),target:group.localToWorld(vectors([lookX,y+1.25,z*.35]))};
+}
 function applyView(name){
  if(!stageReady&&name!=='Overview')return;
  rideTrack?.hide();
@@ -171,10 +181,13 @@ async function chooseStation(st,i=st?.default,cause='browse'){
    if(!valid()){disposeFrame(group);return false;}
    const failed=built.find(item=>item.status==='rejected');if(failed)throw failed.reason;
    const transform=stationFrame(i);
+   group.name='journey-platform-'+dataset.platforms[i].id;
+   group.userData.platformIndex=i;
    group.position.copy(transform.position);group.quaternion.copy(transform.quaternion);group.updateMatrixWorld(true);
    const nextStanding=platformCamera(group);
    disposeFrame(frame);scene.add(group);frame=group;contextStation=st;selection=i;currentInfo=info;
-   standing=nextStanding;record=dataset.platforms[i];entryPoints=pointsFor(info);stageReady=true;
+   standing=nextStanding;stopCamera=platformArrivalCamera(group,standing);
+   record=dataset.platforms[i];entryPoints=pointsFor(info);stageReady=true;
    people.install(rows);currentDoor=meeting?.doorSetup(i,group,rows,common.tag[1]);
    stationControls(st,i);buttons();applyView('Platform');paint();
    if(!performance.getEntriesByName('platform-first-frame').length)requestAnimationFrame(()=>performance.mark('platform-first-frame'));
@@ -198,13 +211,19 @@ function allowStreet(st,g){
  return meeting?.supported(g,st)??true;
 }
 const rideCentre=new THREE.Vector3(), rideAxis=new THREE.Vector3(), rideSide=new THREE.Vector3();
-function focusRide(tag,trip){
+function focusRide(tag,trip,stop){
  const car=trains.carriage(trip);
  if(!car)return;
- // Hide the occupied station shell in this exterior view so its tunnel wall
- // cannot obscure the followed train. Track and train retain their world positions.
+ network.visible=false;
+ if(stop && stop.platform===selection && stageReady){
+   frame.visible=true;
+   rideTrack.hide();
+   el('map').dataset.journeyView='station-'+stop.phase;
+   pose(stopCamera.eye,stopCamera.target);
+   return;
+ }
+ el('map').dataset.journeyView='between-stations';
  if(frame)frame.visible=false;
- network.visible=true;
  rideTrack.show(trip);
  rideCentre.setFromMatrixPosition(car.matrix);rideCentre.y+=1.6;
  rideAxis.setFromMatrixColumn(car.matrix,0);rideAxis.y=0;rideAxis.normalize();
@@ -221,15 +240,17 @@ function paint(){
  stats=trains.paint(clock,pf,trip);
  if(people){
  const traveller=following&&trip?people.tagState(clock):null;
- if(traveller&&frame)frame.visible=traveller.frame===selection;
+ const stop=traveller&&traveller.frame<0?meeting.rideStop():null;
+ const ridingAtPlatform=!!stop&&stop.platform===selection&&stageReady;
+ if(traveller&&frame)frame.visible=traveller.frame===selection||ridingAtPlatform;
  const frames=new Map();if(frame?.visible&&pf>=0)frames.set(pf,frame);
  const result=people.paint(clock,frames,allowStreet,trip?stationFrame:null);peopleCount=result.count;
  if(result.overflow)throw Error('Passenger draw capacity exceeded');
  if(currentDoor)meeting.moveDoor(currentDoor,clock);
  if(result.tag.frame>=0||!result.tag.ok)rideTrack.hide();
- visual.updateTarget(trip?result.tag:null,trip?trains.train(trip):null,trip);
+ visual.updateTarget(trip?result.tag:null,trip?trains.train(trip):null,trip,ridingAtPlatform?stopCamera.target:null);
  if(following&&result.tag.ok){
-   if(result.tag.frame>=0){if(frame)frame.visible=selection===result.tag.frame;network.visible=false;}
+   if(result.tag.frame>=0){if(frame)frame.visible=selection===result.tag.frame;network.visible=false;el('map').dataset.journeyView='passenger';}
    meeting.followPose(result.tag);
  }}
  dirty=true;
@@ -255,9 +276,10 @@ async function startViewer(){
   setPlaying(v){playing=v;el('play').textContent=v?'Pause':'Play';},
   setFollowing(v){
    following=v;baseline=null;el('follow').setAttribute('aria-pressed',String(v));
+   if(!v)el('map').dataset.journeyView='free';
    for(const [name,b] of Object.entries(controls))b.setAttribute('aria-pressed',String(!v&&name===mode));
   },
-  setTraveller(person){people.setTraveller(person);},setTime(t){clock=Math.max(start,Math.min(end-.001,t));paint();},
+  setTraveller(person){people.setTraveller(person);},setTime(t){clock=Math.max(start,Math.min(end-.001,t));displayTime();paint();},
   select:chooseStation,
   selectLine(id){
    ++ticket;lineOverview.select(id);el('map').dataset.line=id||'';applyView('Overview');
