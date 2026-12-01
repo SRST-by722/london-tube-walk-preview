@@ -52,3 +52,12 @@ header#tools{left:12px;top:12px;right:auto;max-width:calc(100% - 24px)}#hide{poi
 #faces button{text-align:left;white-space:normal;overflow-wrap:break-word}
 #station-go{min-width:44px;min-height:38px;background:#d1efdf;color:#16352b;border-color:#9bcbaa;font-weight:650}
 @media(max-width:520px){#station-go{min-height:44px}.browse-target{gap:5px}}
+@media (max-width: 720px) {
+  #itinerary:not(.folded) {
+    display: flex;
+    flex-direction: column;
+    max-height: 27dvh;
+  }
+  #itinerary-toggle, .journey-current { flex-shrink: 0; }
+  #itinerary-stops { min-height: 0; overflow-y: auto; }
+}
