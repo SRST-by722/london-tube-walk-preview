@@ -252,7 +252,7 @@ export function installMeeting(api) {
   if(insideActive()&&tag.frame<0){
    api.focusPassengerInside(tag,session.legs[session.index].trip);return;
   }
-  if(session?.original&&at().record?.id===J.alight.platform&&t>=J.alight.cross_s-1.8&&t<=J.alight.cross_s+3.4){
+  if(!insideActive()&&api.camera.aspect>=.85&&session?.original&&at().record?.id===J.alight.platform&&t>=J.alight.cross_s-1.8&&t<=J.alight.cross_s+3.4){
    pose(local([J.door_x_m+2.4,2.5,-3.65]),local([J.door_x_m-1.3,1.45,-.85]));return;
   }
   if(tag.frame<0){api.focusRide(tag,session.legs[session.index].trip,session.stop);return;}
