@@ -67,7 +67,7 @@ function install(records){
 }
 install([]);
 const tag={ok:false,pos:new THREE.Vector3(),fwd:new THREE.Vector3()};
-function paint(t,frames,allowStreet){
+function paint(t,frames,allowStreet,travellerFrame){
  for(const it of Object.values(inst))it.im.count=0;
  nPeople=0;nPeopleLeftOut=0;tag.ok=false;
  for(const [id,det] of vehicles.detailed()){
@@ -84,7 +84,7 @@ function paint(t,frames,allowStreet){
   if(t>p.t1&&!held)continue;
   const st=legState(p,held?p.t1:t);if(!st)continue;
   let F,G;
-  if(st.frame>=0){const group=frames.get(st.frame);if(!group)continue;
+  if(st.frame>=0){const group=frames.get(st.frame) || (selected && travellerFrame?.(st.frame));if(!group)continue;
    if(st.y!=null&&!allowStreet(st,group))continue;
    F=group.matrixWorld;G=geomOfPlatform(st.frame);
   }else{const det=detMap.get(p.trip);if(!det)continue;const c=det.cars.find(c=>st.x>=c.xa-.3&&st.x<=c.xb+.3);if(!c)continue;
@@ -98,5 +98,5 @@ function paint(t,frames,allowStreet){
  for(const {im} of Object.values(inst)){im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;}
  return {count:nPeople,overflow:nPeopleLeftOut,tag};
 }
-return {install,paint,setTraveller(person){traveller=person;install(sourceRows);},journey:J,tag,tagState:t=>legState(tagP,t)};
+return {install,paint,setTraveller(person){traveller=person;install(sourceRows);},journey:J,tag,tagState:t=>legState(traveller??tagP,t)};
 }

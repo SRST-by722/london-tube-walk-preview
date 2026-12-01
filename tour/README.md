@@ -1,7 +1,9 @@
 # London Tube · Imperial Corridor
 
-The page opens at the South Kensington platform, with playback paused. Choose a line or search for a station. Stations with several platforms have a direction selector.
+The page opens on the network overview with playback paused and both journey endpoints empty. Select one of the nine line buttons to highlight its tracks through the corridor in the line colour. Select the same button again to clear the highlight. Search by station name to visit a platform, then choose a direction where several platforms are available.
 
-**Platform** shows the selected platform. **Inside Train** takes you into a scheduled train serving that platform. Kensington (Olympia) has a static platform. Choose **From** and **Destination**, then **Follow a passenger**. The itinerary shows each line, stopping station and interchange. The position indicator follows the replay clock. Use the upper-right Journey control to collapse or reopen the itinerary during playback. Press **Play** to begin.
+Choose **From** and **Destination**. The itinerary lists the scheduled train or trains, the intermediate stops and any interchange. **Start Journey** focuses on your passenger at the origin. Press **Play** to depart. A diamond marks the passenger before boarding and after alighting. During the ride, an exterior view shows the highlighted train moving along the tracks, with the diamond above its roof.
+
+Drag, zoom, or visit another station while the journey plays. **Follow a passenger** brings the camera back to the traveller at their current position. The upper-right **Journey** button folds or reopens the stop list, which keeps pace with the replay clock. **Platform** and **Inside Train** let you explore the selected platform and a scheduled train serving it. Kensington (Olympia) has a static platform.
 
 The station and passenger layouts are illustrative. Read the [sources and assumptions](sources.html).

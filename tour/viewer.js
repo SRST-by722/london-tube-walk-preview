@@ -5,9 +5,13 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {platformCamera} from './platform-camera.js';
 import {filterCutaway} from './soil.mjs';
-import {createPassengers} from './passengers.js?v=routes4';
-import {installMeeting} from './meeting.js?v=routes4';
-import {createTrains} from './trains.js?v=cab1';
+import {createPassengers} from './passengers.js?v=explore1';
+import {installMeeting} from './meeting.js?v=explore1';
+import {createTrains} from './trains.js?v=explore1';
+
+import {createLineOverview} from './line-overview.js?v=explore1';
+import {createJourneyVisual} from './journey-visual.js?v=explore1';
+import {createRideTrack} from './ride-track.js?v=explore1';
 
 const el=id=>document.getElementById(id);
 const viewNames=['Platform','Inside Train'];
@@ -23,6 +27,9 @@ scene.add(new THREE.HemisphereLight(0xffffff,0x777b85,2));
 const camera=new THREE.PerspectiveCamera(50,1,.08,75000);
 const orbit=new OrbitControls(camera,renderer.domElement);
 const network=new THREE.Group();scene.add(network);
+const visual=createJourneyVisual(el('journey-marker'),el('map'));
+let lineOverview,rideTrack;
+const platformFrames=new Map();
 const shared=new Map(),descriptors=new Map();
 const controls={};
 let dataset, trains, frame, standing, record, anchor, contextStation, selection=-1, ticket=0;
@@ -33,7 +40,7 @@ let currentDoor=null,currentInfo=null;
 let cabinTrip=null,entryPoints, lastClock='', stageReady=false;
 const requestRender=()=>{dirty=true;};
 orbit.addEventListener('change',requestRender);
-function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(mode==='Overview')overview();dirty=true;}
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();if(mode==='Overview'&&!following)overview();dirty=true;}
 function pose(a,b){camera.position.copy(a);orbit.target.copy(b);orbit.update();dirty=true;}
 function overview(){const ratio=Math.min(1,camera.aspect);pose(vectors([0,6800,7100]).multiplyScalar(1.28/ratio),zero);}
 function status(text){el('status').textContent=text;}
@@ -72,17 +79,6 @@ async function model(ref){
  if(!shared.has(ref.file))shared.set(ref.file,parse().catch(e=>{shared.delete(ref.file);throw e;}));
  const clone=(await shared.get(ref.file)).clone(true);clone.userData.sharedBranch=true;return clone;
 }
-function drawNetwork(data){
- const lines=new Map(data.net.lines.map(l=>[l.id,{colour:l.colour,points:[]}]));
- function append(line,pts){const store=lines.get(line)?.points;if(!store)return;
- for(let j=1;j<pts.length;j++)for(const p of [pts[j-1],pts[j]])store.push(p[0],p[2],-p[1]);}
- for(const track of data.net.tracks)for(const id of track.lines||[])if(id!=='piccadilly')append(id,track.shape);
- for(const route of data.patterns)if(route.line==='piccadilly')append(route.line,route.path);
- for(const {points,colour} of lines.values()){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(points,3));network.add(new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color:'#8f999e'})));}
- const points=data.stations.flatMap(s=>{const [e,n,h]=data.platforms[s.default].centre_enu;return [e,h,-n];});
- const dots=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(points,3));
- network.add(new THREE.Points(dots,new THREE.PointsMaterial({size:4,sizeAttenuation:false,color:'#d9f2ef'})));
-}
 const start=28500,end=32400;
 function calls(){return dataset.events.filter(e=>e.platform===selection&&e.arrive<=end&&e.depart>=start);}
 function nextTrain(inside=false){
@@ -110,6 +106,7 @@ function pointsFor(info){
 function local(a){return frame.localToWorld(vectors(a));}
 function applyView(name){
  if(!stageReady&&name!=='Overview')return;
+ rideTrack?.hide();
  mode=name;cabinTrip=null;network.visible=name==='Overview';for(const [k,b] of Object.entries(controls))b.setAttribute('aria-pressed',String(!following&&k===name));
  if(name==='Overview'){overview();if(frame)frame.visible=false;paint();return;}
  frame.visible=true;status(contextStation.name+(record.static?' · static platform':''));
@@ -125,8 +122,8 @@ function applyView(name){
    }
  }
  if(name==='Inside Train'){
-   const stop=nextTrain(true);
-   if(!stop)return;
+   const stop=meeting?.active()?calls().find(e=>e.arrive<=clock&&clock<=e.depart):nextTrain(true);
+   if(!stop){applyView('Platform');status(contextStation.name+' · no train at this platform now');return;}
    cabinTrip=stop.trip;
    baseline=null;trackCab();
  }
@@ -146,38 +143,52 @@ function buttons(){
    b.title=b.disabled&&stageReady?'Not represented for this platform':'';
  }
 }
-function chooseStation(s,i=s?.default){
- contextStation=s;meeting?.stationChanged(s);const sub=el('platform');sub.replaceChildren();
- if(!s){el('sub').hidden=true;return choosePlatform(-1);}
- for(const i of s.indices){const p=dataset.platforms[i];const label=platformLabel(p,dataset.net.lines);sub.add(new Option(label,String(i)));}
- sub.value=String(i);el('sub').hidden=s.indices.length<2;return choosePlatform(i);
+function stationFrame(i){
+ if(!platformFrames.has(i)){
+   const platform=dataset.platforms[i],group=new THREE.Group();
+   const [east,north,height]=platform.centre_enu;
+   group.position.set(east,height,-north);group.rotation.y=platform.shell_local_x_heading_rad;
+   group.updateMatrixWorld(true);platformFrames.set(i,group);
+ }
+ return platformFrames.get(i);
 }
-async function choosePlatform(i){
- const my=++ticket;currentInfo=null;currentDoor=null;stageReady=false;selection=-1;buttons();disposeFrame(frame);frame=null;entryPoints=null;
- applyView('Overview');if(trains)paint();dirty=true;
- if(i<0){status('Network overview');return;}
- status('Loading '+contextStation.name+'…');
+function stationControls(st,i){
+ const sub=el('platform');sub.replaceChildren();el('station').value=st.id;
+ for(const idx of st.indices)sub.add(new Option(platformLabel(dataset.platforms[idx],dataset.net.lines),String(idx)));
+ sub.value=String(i);el('sub').hidden=st.indices.length<2;
+ meeting?.stationChanged(st);meeting?.faceChanged(i);
+}
+async function chooseStation(st,i=st?.default,cause='browse'){
+ const my=++ticket;
+ if(!st){applyView('Overview');return false;}
+ const valid=()=>my===ticket && (cause!=='journey'||following);
+ if(cause==='browse')status('Loading '+st.name+'…');
  const group=new THREE.Group();
  try{
-  const target=contextStation.file;
-  if(!descriptors.has(target))descriptors.set(target,gunzip(target,true).catch(e=>{descriptors.delete(target);throw e;}));
-  const info=(await descriptors.get(target))[i];
-  if(my!==ticket)return;
-  currentInfo=info;
-  const [built,rows]=await Promise.all([Promise.allSettled(info.models.map(model)),crowdData(contextStation)]);
-  for(const r of built)if(r.status==='fulfilled')group.add(r.value);
-  const fail=built.find(r=>r.status==='rejected');if(fail)throw fail.reason;
-  if(my!==ticket){disposeFrame(group);return;}
-  record=dataset.platforms[i];const [e,n,h]=record.centre_enu;
-  group.position.set(e,h,-n);group.rotation.y=record.shell_local_x_heading_rad;group.updateMatrixWorld(true);
-  standing=platformCamera(group);scene.add(group);frame=group;selection=i;entryPoints=pointsFor(info);
-  stageReady=true;people.install(rows);currentDoor=meeting?.doorSetup(i,group,rows,common.tag[1]);buttons();meeting?.faceChanged(i);paint();applyView('Platform');status(contextStation.name+(record.static?' · static platform':''));
- }catch(e){disposeFrame(group);if(my===ticket){status('Could not load platform: '+e.message);console.error(e);}}
+   const info=(await describe(st))[i];if(!valid())return false;
+   const [built,rows]=await Promise.all([Promise.allSettled(info.models.map(model)),crowdData(st)]);
+   for(const item of built)if(item.status==='fulfilled')group.add(item.value);
+   if(!valid()){disposeFrame(group);return false;}
+   const failed=built.find(item=>item.status==='rejected');if(failed)throw failed.reason;
+   const transform=stationFrame(i);
+   group.position.copy(transform.position);group.quaternion.copy(transform.quaternion);group.updateMatrixWorld(true);
+   const nextStanding=platformCamera(group);
+   disposeFrame(frame);scene.add(group);frame=group;contextStation=st;selection=i;currentInfo=info;
+   standing=nextStanding;record=dataset.platforms[i];entryPoints=pointsFor(info);stageReady=true;
+   people.install(rows);currentDoor=meeting?.doorSetup(i,group,rows,common.tag[1]);
+   stationControls(st,i);buttons();applyView('Platform');paint();
+   if(!performance.getEntriesByName('platform-first-frame').length)requestAnimationFrame(()=>performance.mark('platform-first-frame'));
+   return true;
+ }catch(error){
+   if(group!==frame)disposeFrame(group);
+   if(valid()){status('Could not load platform: '+error.message);console.error(error);}
+   return false;
+ }
 }
 for(const name of viewNames){const b=document.createElement('button');controls[name]=b;b.textContent=name;b.setAttribute('aria-pressed',String(name==='Overview'));b.onclick=()=>applyView(name);el('views').insertBefore(b,el('follow'));}
 buttons();
-el('station').onchange=()=>chooseStation(dataset.stations.find(s=>s.id===el('station').value));
-el('platform').onchange=()=>choosePlatform(Number(el('platform').value));
+el('station').onchange=()=>{meeting?.detach();chooseStation(dataset.stations.find(s=>s.id===el('station').value));};
+el('platform').onchange=()=>{meeting?.detach();chooseStation(contextStation,Number(el('platform').value));};
 el('play').onclick=()=>{playing=!playing;el('play').textContent=playing?'Pause':'Play';dirty=true;};
 el('speed').onclick=()=>{speed=speed===1?5:1;el('speed').textContent=speed+'×';};
 function displayTime(){const now=new Date(Math.floor(clock)*1000).toISOString().slice(11,19);if(now!==lastClock){lastClock=now;el('clock').textContent=now;}}
@@ -186,26 +197,53 @@ function allowStreet(st,g){
  const E=currentInfo.nodes.E;if(Math.abs(st.y-E[1])>1.0||Math.hypot(st.x-E[0],st.z-E[2])<3)return true;
  return meeting?.supported(g,st)??true;
 }
+const rideCentre=new THREE.Vector3(), rideAxis=new THREE.Vector3(), rideSide=new THREE.Vector3();
+function focusRide(tag,trip){
+ const car=trains.carriage(trip);
+ if(!car)return;
+ // Hide the occupied station shell in this exterior view so its tunnel wall
+ // cannot obscure the followed train. Track and train retain their world positions.
+ if(frame)frame.visible=false;
+ network.visible=true;
+ rideTrack.show(trip);
+ rideCentre.setFromMatrixPosition(car.matrix);rideCentre.y+=1.6;
+ rideAxis.setFromMatrixColumn(car.matrix,0);rideAxis.y=0;rideAxis.normalize();
+ rideSide.set(-rideAxis.z,0,rideAxis.x);
+ const scale=1/Math.min(1.30,camera.aspect);
+ const eye=rideCentre.clone().addScaledVector(rideAxis,-37*scale).addScaledVector(rideSide,85*scale);
+ eye.y+=38*scale;
+ pose(eye,rideCentre);
+}
 function paint(){
  if(!trains)return;
  const pf=mode==='Overview'?-1:selection;
- stats=trains.paint(clock,pf,following?meeting.trip():null);
- if(people){const frames=new Map();if(frame&&pf>=0)frames.set(pf,frame);
- const result=people.paint(clock,frames,allowStreet);peopleCount=result.count;
+ const trip=meeting?.trip();
+ stats=trains.paint(clock,pf,trip);
+ if(people){
+ const traveller=following&&trip?people.tagState(clock):null;
+ if(traveller&&frame)frame.visible=traveller.frame===selection;
+ const frames=new Map();if(frame?.visible&&pf>=0)frames.set(pf,frame);
+ const result=people.paint(clock,frames,allowStreet,trip?stationFrame:null);peopleCount=result.count;
  if(result.overflow)throw Error('Passenger draw capacity exceeded');
  if(currentDoor)meeting.moveDoor(currentDoor,clock);
- if(following&&result.tag.ok)meeting.followPose(result.tag);}
+ if(result.tag.frame>=0||!result.tag.ok)rideTrack.hide();
+ visual.updateTarget(trip?result.tag:null,trip?trains.train(trip):null,trip);
+ if(following&&result.tag.ok){
+   if(result.tag.frame>=0){if(frame)frame.visible=selection===result.tag.frame;network.visible=false;}
+   meeting.followPose(result.tag);
+ }}
  dirty=true;
 }
 function tick(ms){
  if(playing&&trains){const dt=previousTime?Math.min(.25,(ms-previousTime)/1000):0;clock=start+(clock-start+dt*speed)%(end-start);meeting?.journeyTick();paint();if(mode==='Inside Train'&&!following)trackCab();dirty=true;}
- meeting?.tick(ms);previousTime=ms;if(dirty){displayTime();renderer.render(scene,camera);dirty=false;}
+ meeting?.tick(ms);previousTime=ms;if(dirty){displayTime();renderer.render(scene,camera);visual.project(camera);dirty=false;}
  requestAnimationFrame(tick);
 }
 resize();window.addEventListener('resize',resize);
 async function startViewer(){
  dataset=await gunzip('data/service.json.gz',true);
- drawNetwork(dataset);
+ lineOverview=createLineOverview(dataset,network);
+ rideTrack=createRideTrack(dataset,scene);
  const templates=Object.fromEntries(await Promise.all(Object.entries(dataset.trains).map(async([k,v])=>[k,await model({file:v.file})])));
  trains=createTrains({pilot:dataset,net:dataset.net,events:dataset.events,trains:dataset.trains},scene,templates);
  for(const s of dataset.stations)el('station').add(new Option(s.name,s.id));
@@ -220,19 +258,18 @@ async function startViewer(){
    for(const [name,b] of Object.entries(controls))b.setAttribute('aria-pressed',String(!v&&name===mode));
   },
   setTraveller(person){people.setTraveller(person);},setTime(t){clock=Math.max(start,Math.min(end-.001,t));paint();},
-  async select(st,i=st.default){
-   el('station').value=st.id;
-   await chooseStation(st,i);
-   return stageReady&&selection===i;
+  select:chooseStation,
+  selectLine(id){
+   ++ticket;lineOverview.select(id);el('map').dataset.line=id||'';applyView('Overview');
+   status(id?(dataset.net.lines.find(line=>line.id===id)?.name||id)+' · network overview':'Network overview');
   },
+  clearLine(){lineOverview.select(null);el('map').dataset.line='';dirty=true;},
+  focusRide,
   stopPending(){ticket++;},paint,local,personState:t=>people.tagState(t),refresh:requestRender
  });
  paint();applyView('Overview');tick(performance.now());
  await new Promise(resolve=>requestAnimationFrame(()=>{performance.mark('network-first-frame');resolve();}));
- const initial=dataset.stations.find(st=>st.id==='940GZZLUSKS');
- el('station').value=initial.id;
- await chooseStation(initial);
- if(stageReady)requestAnimationFrame(()=>performance.mark('platform-first-frame'));
+ status('Network overview');
  for(const k of ['station','speed','play'])el(k).disabled=false;
  meeting.refreshRoute();
 }

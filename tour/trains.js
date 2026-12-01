@@ -95,5 +95,5 @@ function carriage(tripId) {
   const train = activeDetailed.get(tripIndex.get(tripId));
   return train ? train.cars[Math.floor(train.cars.length / 2)].car : null;
 }
-return {paint,carriage,detailed:()=>new Map([...activeDetailed].map(([k,v])=>[trips[k].id,v]))};
+return {paint,carriage,train:id=>activeDetailed.get(tripIndex.get(id)),detailed:()=>new Map([...activeDetailed].map(([k,v])=>[trips[k].id,v]))};
 }

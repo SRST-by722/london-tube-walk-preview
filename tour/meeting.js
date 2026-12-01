@@ -7,14 +7,13 @@ export function installMeeting(api) {
  const {THREE:T,dataset:data,el,common,at,local,pose}=api;
  const vector=a=>new T.Vector3(...a);
  const stations=new Map(data.stations.map(s=>[s.id,s]));
- const named=name=>data.stations.find(s=>s.name===name);
  const serviceLines=new Map(data.net.lines.map(l=>[l.id,l]));
  const ids=['circle','district','hammersmith-city','bakerloo','central','piccadilly','jubilee','metropolitan','victoria'];
  const search=el('search'),matches=el('matches');
  const chip=id=>{const c=document.createElement('i');c.className='chip';c.style.background=serviceLines.get(id)?.colour||'#aaa';c.setAttribute('aria-hidden','true');return c;};
  function button(text,fn){const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b;}
  const stationLines=st=>[...new Set(st.indices.flatMap(i=>data.platforms[i].lines||[]))];
- let line=null,token=0,pending=false,journeySwap=false;
+ let line=null,viewRevision=0;
  const renderedSupport=new WeakMap();
  const J=common.journey, planner=createPlanner(data);
  const from=el('from'),destination=el('destination'),note=el('route-note');
@@ -22,29 +21,34 @@ export function installMeeting(api) {
  const itinerary=installItinerary(data,el('itinerary'),()=>{if(narrow.matches)panel(false);});
  const originalBoard=data.events[J.board.event],originalAlight=data.events[J.alight.event];
  const originalRide={trip:J.trip,line:data.trips.find(trip=>trip.id===J.trip).line,board:originalBoard,alight:originalAlight};
+ const startButton=el('start-journey'),followButton=el('follow');
  let chosen=null,session=null;
+ from.add(new Option('Choose origin',''));
+ destination.add(new Option('Choose destination',''));
  for(const station of data.stations)for(const pick of [from,destination]){
   pick.add(new Option(station.name,station.id));
  }
- from.value='940GZZLUSKS';destination.value='940GZZLUKNB';
+ from.value='';destination.value='';
  function refreshRoute(){
+  const ready=from.value&&destination.value;
   const original=from.value==='940GZZLUSKS'&&destination.value==='940GZZLUKNB';
-  const found=planner.routesFrom(from.value).get(destination.value);
-  chosen=original?{original:true}:found;
-  el('follow').disabled=!chosen;
+  const found=ready?planner.routesFrom(from.value).get(destination.value):null;
+  chosen=original?{original:true,legs:[originalRide]}:found;
+  startButton.disabled=!chosen;
+  followButton.disabled=!session;
   if(!chosen){
-   const stat=[from.value,destination.value].some(id=>stations.get(id).indices.every(i=>data.platforms[i].static));
-   note.textContent=from.value===destination.value?'Choose two different stations.':stat?'Static platform · no scheduled service.':'No connecting service in this replay.';
-   itinerary.show([],note.textContent);return;
+   const stat=ready&&[from.value,destination.value].some(id=>stations.get(id).indices.every(i=>data.platforms[i].static));
+   note.textContent=!ready?'':from.value===destination.value?'Choose two different stations.':stat?'Static platform · no scheduled service.':'No connecting service in this replay.';
+   if(!session)itinerary.show([],note.textContent||'Choose an origin and destination.');
+   return;
   }
-  itinerary.show(original?[originalRide]:found.legs);
+  if(!session)itinerary.show(chosen.legs);
   if(original){note.textContent='Piccadilly · direct';return;}
   const legs=found.legs, labels=legs.map(leg=>serviceLines.get(leg.line).name);
   note.textContent=legs.length===1?labels[0]+' · direct':labels.join(' → ')+' · change at '+legs.slice(1).map(leg=>stations.get(leg.from).name).join(', ');
  }
- function pickEndpoints(){stop();refreshRoute();}
- from.onchange=()=>{pickEndpoints();api.select(stations.get(from.value));};
- destination.onchange=pickEndpoints;refreshRoute();
+ from.onchange=refreshRoute;
+ destination.onchange=refreshRoute;refreshRoute();
  let revealFrom=null,lastRevealTime=null;
  const norm=s=>s.normalize('NFKD').replace(/[^a-z0-9]/gi,'').toLowerCase();
  function panel(show){
@@ -53,14 +57,14 @@ export function installMeeting(api) {
  }
  function togglePanel(){panel(el('card').hidden);}
  el('hide').onclick=togglePanel;panel(innerWidth>620);
- function stop(){
-  ++token;
-  if(pending){api.stopPending();pending=false;}
-  if(at().following){api.setFollowing(false);api.setPlaying(false);api.paint();}
-  if(session){api.setTraveller(null);session=null;refreshRoute();}
-  journeySwap=false;
+ function detach(){
+  ++viewRevision;
+  if(at().following)api.setFollowing(false);
+  revealFrom=null;lastRevealTime=null;
  }
- function journeyError(error){stop();api.status('Unable to follow passenger: '+error.message);console.error(error);}
+ function clearLine(){
+  line=null;syncLine();api.clearLine();
+ }
  function renderMatches(){
   const typed=norm(search.value);
   const lists=line?(data.lineStationOrder[line]||[]):[data.stations.map(s=>s.id)];
@@ -69,13 +73,13 @@ export function installMeeting(api) {
    const available=seq.map(id=>stations.get(id)).filter(s=>s&&(!typed||norm(s.name).includes(typed)));
    if(!available.length)continue;
    if(lists.length>1){const small=document.createElement('small');small.textContent=available.length>1?available[0].name+' – '+available.at(-1).name:'Other platform';matches.append(small);}
-   for(const s of available){const b=button(s.name,()=>{stop();line=null;syncLine();search.value=s.name;matches.hidden=true;from.value=s.id;refreshRoute();api.select(s);});
+   for(const s of available){const b=button(s.name,()=>{detach();clearLine();search.value=s.name;matches.hidden=true;api.select(s);});
     b.dataset.station=s.id;b.append(' ');for(const id of stationLines(s))b.append(chip(id));matches.append(b);}
   }
   if(!matches.children.length)matches.textContent='No matching stations';
  }
  function syncLine(){for(const b of el('lines').children)b.setAttribute('aria-pressed',String(line===b.dataset.line));}
- for(const id of ids){const b=button(serviceLines.get(id).name,()=>{line=line===id?null:id;search.value='';syncLine();renderMatches();});
+ for(const id of ids){const b=button(serviceLines.get(id).name,()=>{detach();line=line===id?null:id;search.value='';syncLine();api.selectLine(line);renderMatches();});
   b.dataset.line=id;b.prepend(chip(id));el('lines').append(b);}
  syncLine();search.addEventListener('input',renderMatches);search.onfocus=()=>{if(search.value===at().contextStation?.name)search.select();renderMatches();};
  search.onkeydown=e=>{if(e.key==='Enter'){matches.querySelector('button')?.click();search.blur();}};
@@ -83,7 +87,7 @@ export function installMeeting(api) {
  function stationChanged(s){
   const faces=el('faces');faces.replaceChildren();if(!s)return;
   search.value=s.name;matches.hidden=true;
-  if(s.indices.length>1)for(const i of s.indices){const b=button(platformLabel(data.platforms[i],data.net.lines),()=>{stop();api.select(s,i);});
+  if(s.indices.length>1)for(const i of s.indices){const b=button(platformLabel(data.platforms[i],data.net.lines),()=>{detach();clearLine();api.select(s,i);});
    b.dataset.index=i;faces.append(b);}
  }
  function faceChanged(i){el('platform').value=String(i);for(const b of el('faces').children)b.setAttribute('aria-pressed',String(+b.dataset.index===i));}
@@ -91,110 +95,149 @@ export function installMeeting(api) {
  function cur(){return [api.camera.position.clone(),api.orbit.target.clone()];}
  function mixPose(from,to,t){pose(from[0].clone().lerp(to[0],t),from[1].clone().lerp(to[1],t));}
  function tick(){
-  if(at().following&&session){
-   const seconds=at().clock;
-   const done=session.original?seconds>=J.t_end_s:session.index===session.legs.length-1&&seconds>=session.person.t1;
-   itinerary.update(session.original?0:session.index,seconds,done);
-  }
-  if(at().following&&session?.original&&at().record?.id===J.alight.platform&&at().clock>=J.t_end_s-9){
-   const t=at().clock;
-   if(lastRevealTime!==t){
+  if(!session)return;
+  const seconds=at().clock;
+  itinerary.update(session.index,seconds,session.done);
+  if(at().following&&session.original&&at().record?.id===J.alight.platform&&seconds>=J.t_end_s-9){
+   if(lastRevealTime!==seconds){
     if(!revealFrom)revealFrom=cur();
     const d=common.streetDoors[J.alight.platform],e=vector(d.centre),out=vector(d.way_out_unit),right=vector(d.right_unit);
     const eye=e.clone().addScaledVector(out,9).addScaledVector(right,4.2);eye.y+=3.15;
     const target=e.clone().addScaledVector(out,.65);target.y+=1.05;
-    mixPose(revealFrom,[local(eye.toArray()),local(target.toArray())],ease(Math.min(1,(t-J.t_end_s+9)/6.5)));lastRevealTime=t;
+    mixPose(revealFrom,[local(eye.toArray()),local(target.toArray())],ease(Math.min(1,(seconds-J.t_end_s+9)/6.5)));lastRevealTime=seconds;
    }
   }
  }
- async function beginRide(index,resume,id){
-  const leg=session.legs[index],person=ridePassenger(data,common,leg);
-  session.index=index;session.person=person;session.arriving=false;session.switching=true;
-  api.setPlaying(false);pending=true;
-  const loaded=await api.select(stations.get(leg.from),leg.board.platform);
-  if(id!==token)return;
-  pending=false;
-  if(!loaded)throw Error('Boarding platform is unavailable');
-  api.setTraveller(person);api.setFollowing(true);api.setTime(person.t0);
-  session.switching=false;
-  const fromName=stations.get(leg.from).name,toName=stations.get(leg.to).name;
-  api.status((index?'Change at ':'')+fromName+' → '+toName+(resume?'':' · press Play'));
-  api.setPlaying(resume);
-  api.prepare(stations.get(leg.to),leg.alight.platform).catch(()=>{});
- }
- async function follow(){
-  stop();refreshRoute();if(!chosen)return;
-  revealFrom=null;lastRevealTime=null;const id=token;api.setPlaying(false);
-  session={...chosen};
-  if(!session.original){await beginRide(0,false,id);return;}
-  const first=named('South Kensington');pending=true;
-  const loaded=await api.select(first,0);if(id!==token)return;pending=false;if(!loaded)throw Error('South Kensington is unavailable');
-  api.applyView('Street entrance');api.setFollowing(true);api.setTime(J.t_start_s);
-  api.status('South Kensington → Knightsbridge · press Play');api.prepare(named('Knightsbridge'),4).catch(()=>{});
- }
- async function loadArrival(leg,id){
-  session.switching=true;session.arriving=true;api.setPlaying(false);pending=true;
-  const loaded=await api.select(stations.get(leg.to),leg.alight.platform);
-  if(id!==token)return;
-  pending=false;if(!loaded)throw Error('Arrival platform is unavailable');
-  session.switching=false;api.paint();api.setPlaying(true);
- }
- function updateRide(t){
-  if(session.switching)return;
-  const leg=session.legs[session.index],id=token;
-  const destination=stations.get(leg.to).name;
-  if(!session.arriving&&t>=leg.alight.arrive-12){
-   loadArrival(leg,id).catch(err=>{if(id===token)journeyError(err);});return;
+ function showJourneyPlatform(){
+  if(!session||!at().following)return;
+  const platform=session.platform,st=stations.get(data.platforms[platform].station_id);
+  if(at().selection===platform&&at().stageReady){
+   // The active platform can still be visible while a previous click is loading another.
+   // Following this platform explicitly supersedes that pending view.
+   api.stopPending();
+   if(at().mode!=='Platform')api.applyView('Platform');
+   api.paint();return;
   }
-  if(t>=session.person.t1){
-   if(session.index+1<session.legs.length){beginRide(session.index+1,true,id).catch(err=>{if(id===token)journeyError(err);});return;}
-   api.setPlaying(false);api.status(destination+' · journey complete');return;
+  const revision=++viewRevision,journey=session;
+  api.select(st,platform,'journey').then(loaded=>{
+   if(revision!==viewRevision||session!==journey||!at().following)return;
+   if(!loaded){api.status('Platform unavailable · journey continues');return;}
+   api.paint();reportJourney();
+  }).catch(error=>{
+   if(revision===viewRevision&&session===journey)api.status('Platform unavailable · '+error.message);
+  });
+ }
+ function setLeg(index,previousEnd){
+  const leg=session.legs[index];
+  session.index=index;session.arriving=false;session.platform=leg.board.platform;
+  if(session.original){api.setTraveller(null);session.endTime=J.t_end_s;}
+  else {
+   const person=ridePassenger(data,common,leg);
+   if(previousEnd!=null&&previousEnd<person.t0){
+    // The illustrative transfer reaches the next platform after the prior leg;
+    // keep the passenger there until the connecting train actually opens its doors.
+    const waiting=person.legs[0];
+    waiting[1]=previousEnd;
+    person.t0=previousEnd;
+   }
+   session.person=person;api.setTraveller(person);session.endTime=person.t1;
   }
-  const changing=session.index>0?'Change at ':'';
-  api.status(t<leg.board.depart?changing+stations.get(leg.from).name+' · boarding':t<leg.alight.arrive?'Riding to '+destination:destination+' · alighting');
+  const next=stations.get(data.platforms[leg.alight.platform].station_id);
+  api.prepare(next,leg.alight.platform).catch(()=>{});
+  if(index+1<session.legs.length){
+   const connection=session.legs[index+1].board.platform;
+   api.prepare(stations.get(data.platforms[connection].station_id),connection).catch(()=>{});
+  }
+ }
+ function reportJourney(){
+  if(!session||!at().following)return;
+  const leg=session.legs[session.index],t=at().clock;
+  const origin=stations.get(data.platforms[leg.board.platform].station_id).name;
+  const target=stations.get(data.platforms[leg.alight.platform].station_id).name;
+  if(session.done){api.status(target+' · journey complete');return;}
+  if(!at().playing){api.status(origin+' → '+target+' · press Play');return;}
+  if(t<leg.board.depart)api.status((session.index?'Change at ':'')+origin+' · boarding');
+  else if(t<leg.alight.arrive)api.status('Riding to '+target);
+  else api.status(target+' · alighting');
+ }
+ function startJourney(){
+  if(!chosen)return;
+  if(narrow.matches)panel(false);
+  ++viewRevision;
+  clearLine();revealFrom=null;lastRevealTime=null;
+  api.setPlaying(false);
+  session={original:!!chosen.original,legs:chosen.legs,done:false};
+  itinerary.show(session.legs);
+  followButton.disabled=false;
+  setLeg(0);
+  api.setFollowing(true);
+  api.setTime(session.original?J.t_start_s:session.person.t0);
+  showJourneyPlatform();reportJourney();
+ }
+ function refocus(){
+  if(!session)return;
+  if(narrow.matches)panel(false);
+  clearLine();revealFrom=null;lastRevealTime=null;
+  if(session.done){api.setPlaying(false);api.setTime(session.endTime);}
+  api.setFollowing(true);api.paint();showJourneyPlatform();reportJourney();
  }
  function followPose(tag){
   const t=at().clock;
   if(session?.original&&at().record?.id===J.alight.platform&&t>=J.alight.cross_s-1.8&&t<=J.alight.cross_s+3.4){
    pose(local([J.door_x_m+2.4,2.5,-3.65]),local([J.door_x_m-1.3,1.45,-.85]));return;
   }
-  const inCar=tag.frame<0;
+  if(tag.frame<0){api.focusRide(tag,session.legs[session.index].trip);return;}
   const forward=tag.fwd.clone();
   forward.y=0;
   if(forward.lengthSq()<.01)return;
   forward.normalize();
-  const eye=tag.pos.clone().addScaledVector(forward,inCar?-1.45:-2.15);
-  eye.y+=inCar?1.63:1.78;
+  const eye=tag.pos.clone().addScaledVector(forward,-2.15);
+  eye.y+=1.78;
   const look=tag.pos.clone().addScaledVector(forward,.65);
   look.y+=1.26;
   pose(eye,look);
  }
- function journeyTick(){if(!at().following)return;const t=at().clock;
-  if(!session)return;
-  if(!session.original){updateRide(t);return;}
-  if(!journeySwap)api.status(t>J.board.depart_s?'Riding to Knightsbridge':'South Kensington · passenger journey');
-  if(t>=J.alight.arrive_s-14&&!journeySwap){journeySwap=true;const id=token;
-   api.select(named('Knightsbridge'),data.platforms.findIndex(p=>p.id===J.alight.platform)).then(()=>{if(id===token&&at().following){api.paint();api.status('Knightsbridge · passenger journey');}}).catch(journeyError);}
-  if(t>=J.t_end_s){api.setPlaying(false);api.status('Knightsbridge · journey complete');}
+ function journeyTick(){
+  if(!session||session.done)return;
+  const t=at().clock,leg=session.legs[session.index];
+  if(!session.arriving&&t>=leg.alight.arrive-(session.original?14:12)){
+   session.arriving=true;session.platform=leg.alight.platform;
+   showJourneyPlatform();
+  }
+  if(t>=session.endTime){
+   if(session.index+1<session.legs.length){
+    setLeg(session.index+1,session.endTime);
+    showJourneyPlatform();
+   }else{
+    session.done=true;api.setPlaying(false);api.setTime(session.endTime);
+   }
+  }
+  reportJourney();
  }
  function supported(g,st){
-  let item=renderedSupport.get(g);if(!item){const meshes=[];g.traverseVisible(o=>{if(o.isMesh&&/ground|pavement|street|deck|entrance|stair|landing/i.test(o.name))meshes.push(o);});item={meshes,cache:new Map()};renderedSupport.set(g,item);}
+  let item=renderedSupport.get(g);if(!item){const meshes=[];g.traverse(o=>{
+   if(!o.isMesh||!/ground|pavement|paving|forecourt|street|deck|entrance|stair|landing/i.test(o.name))return;
+   for(let node=o;node!==g;node=node.parent)if(!node.visible)return;
+   meshes.push(o);
+  });item={meshes,cache:new Map()};renderedSupport.set(g,item);}
   const key=[Math.round(st.x*2),Math.round(st.y*2),Math.round(st.z*2)].join(',');if(item.cache.has(key))return item.cache.get(key);
   const p=g.localToWorld(vector([st.x,st.y+.65,st.z]));const ray=new T.Raycaster(p,new T.Vector3(0,-1,0),0,1.55);
   const ok=ray.intersectObjects(item.meshes,false).length>0;item.cache.set(key,ok);return ok;
  }
- el('follow').onclick=()=>follow().catch(journeyError);
- el('views').addEventListener('click',e=>{if(e.target!==el('follow')&&(at().following||pending))stop();},true);
+ startButton.onclick=startJourney;
+ followButton.onclick=refocus;
+ el('views').addEventListener('click',e=>{if(e.target!==followButton)detach();},true);
  window.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){matches.hidden=true;if(at().following||pending)stop();return;}
+  if(e.key==='Escape'){matches.hidden=true;detach();return;}
   if(e.target.matches('input,select,textarea'))return;
   if(e.key.toLowerCase()==='h'){e.preventDefault();togglePanel();}
  });
  const canvas=el('map');let origin=null;
- canvas.addEventListener('pointerdown',e=>{origin=[e.clientX,e.clientY];});
- canvas.addEventListener('pointermove',e=>{if(origin&&e.buttons&&Math.hypot(e.clientX-origin[0],e.clientY-origin[1])>3){if(at().following||pending)stop();origin=null;}},true);
+ canvas.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'&&!e.isPrimary)detach();origin=[e.clientX,e.clientY];});
+ canvas.addEventListener('pointermove',e=>{if(origin&&(e.buttons||e.pointerType==='touch')&&Math.hypot(e.clientX-origin[0],e.clientY-origin[1])>3){detach();origin=null;}},true);
  canvas.addEventListener('pointerup',()=>origin=null);
- canvas.addEventListener('wheel',()=>{if(at().following||pending)stop();},{passive:true,capture:true});
- return {tick,refreshRoute,trip:()=>session?.original?J.trip:session?.legs?.[session.index]?.trip,stationChanged,faceChanged,journeyTick,followPose,supported,
+ canvas.addEventListener('pointercancel',()=>origin=null);
+ canvas.addEventListener('wheel',detach,{passive:true,capture:true});
+ return {tick,refreshRoute,active:()=>!!session,trip:()=>session?.legs[session.index]?.trip??null,platform:()=>session?.platform??-1,detach,stationChanged,faceChanged,journeyTick,followPose,supported,
   doorSetup(i,g,rows,tag){const pid=data.platforms[i].id;return doorSetup(pid,i,g,rows,tag,common.streetDoors[pid]);},moveDoor};
 }
