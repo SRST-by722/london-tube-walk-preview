@@ -5,6 +5,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {platformCamera} from './platform-camera.js';
 import {platformBoardingCamera} from './boarding-camera.js?v=platformride1';
+import {passengerCabinCamera} from './passenger-cabin-camera.js?v=platformride1';
 import {filterCutaway} from './soil.mjs';
 import {createPassengers} from './passengers.js?v=platformride1';
 import {installMeeting} from './meeting.js?v=platformride1';
@@ -129,7 +130,7 @@ function cameraForService(event){
 function applyView(name){
  if(!stageReady&&name!=='Overview')return;
  rideTrack?.hide();
- mode=name;cabinTrip=null;network.visible=name==='Overview';for(const [k,b] of Object.entries(controls))b.setAttribute('aria-pressed',String(!following&&k===name));
+ mode=name;cabinTrip=null;network.visible=name==='Overview';viewButtons();
  if(name==='Overview'){overview();if(frame)frame.visible=false;paint();return;}
  frame.visible=true;status(contextStation.name+(record.static?' · static platform':''));
  if(name==='Platform'){
@@ -163,9 +164,14 @@ function trackCab(){
  if(!baseline){pose(a,b);}else{const delta=a.clone().sub(baseline);camera.position.add(delta);orbit.target.add(delta);orbit.update();}
  baseline=a;
 }
+function viewButtons(){
+ const inside=meeting?.insideActive();
+ el('follow').setAttribute('aria-pressed',String(following&&!inside));
+ for(const [name,b] of Object.entries(controls))b.setAttribute('aria-pressed',String(following?inside&&name==='Inside Train':mode===name));
+}
 function buttons(){
  for(const [k,b] of Object.entries(controls)){
-   b.disabled=!stageReady||(k==='Inside Train'&&!calls().length);
+   b.disabled=k==='Inside Train'?(!meeting?.active()&&(!stageReady||!calls().length)):!stageReady;
    b.title=b.disabled&&stageReady?'Not represented for this platform':'';
  }
 }
@@ -215,7 +221,10 @@ async function chooseStation(st,i=st?.default,cause='browse'){
    return false;
  }
 }
-for(const name of viewNames){const b=document.createElement('button');controls[name]=b;b.textContent=name;b.setAttribute('aria-pressed',String(name==='Overview'));b.onclick=()=>applyView(name);el('views').insertBefore(b,el('follow'));}
+for(const name of viewNames){const b=document.createElement('button');controls[name]=b;b.textContent=name;b.setAttribute('aria-pressed','false');
+ b.onclick=()=>{if(name==='Inside Train'&&meeting?.active())meeting.refocusInside();else applyView(name);};
+ el('views').insertBefore(b,el('follow'));
+}
 buttons();
 el('play').onclick=()=>{playing=!playing;el('play').textContent=playing?'Pause':'Play';dirty=true;};
 el('speed').onclick=()=>{speed=speed===1?5:1;el('speed').textContent=speed+'×';};
@@ -248,6 +257,14 @@ function focusRide(tag,trip,stop){
  eye.y+=38*scale;
  pose(eye,rideCentre);
 }
+function focusPassengerInside(tag,trip){
+ const shot=passengerCabinCamera(tag,trains.train(trip),camera.aspect);
+ if(!shot)return;
+ network.visible=false;
+ rideTrack.hide();
+ el('map').dataset.journeyView='passenger-cabin';
+ pose(shot.eye,shot.target);
+}
 function paint(){
  if(!trains)return;
  const pf=mode==='Overview'?-1:selection;
@@ -266,7 +283,7 @@ function paint(){
  if(result.overflow)throw Error('Passenger draw capacity exceeded');
  if(currentDoor)meeting.moveDoor(currentDoor,clock);
  if(result.tag.frame>=0||!result.tag.ok)rideTrack.hide();
- visual.updateTarget(trip?result.tag:null,trip?trains.train(trip):null,trip,ridingAtPlatform?stopCamera.target:null);
+ visual.updateTarget(trip?result.tag:null,trip?trains.train(trip):null,trip,ridingAtPlatform?stopCamera.target:null,meeting?.insideActive());
  if(following&&result.tag.ok){
    if(result.tag.frame>=0){if(frame)frame.visible=selection===result.tag.frame;network.visible=false;el('map').dataset.journeyView='passenger';}
    meeting.followPose(result.tag);
@@ -294,9 +311,8 @@ async function startViewer(){
   at:()=>({frame,selection,record,standing,stageReady,contextStation,currentInfo,clock,playing,speed,following,mode,peopleCount,stats}),
   setPlaying(v){playing=v;el('play').textContent=v?'Pause':'Play';},
   setFollowing(v){
-   following=v;baseline=null;el('follow').setAttribute('aria-pressed',String(v));
+   following=v;baseline=null;viewButtons();buttons();
    if(!v)el('map').dataset.journeyView='free';
-   for(const [name,b] of Object.entries(controls))b.setAttribute('aria-pressed',String(!v&&name===mode));
   },
   setTraveller(person){people.setTraveller(person);},setTime(t){clock=Math.max(start,Math.min(end-.001,t));displayTime();paint();},
   select:chooseStation,
@@ -305,7 +321,7 @@ async function startViewer(){
    status(id?(dataset.net.lines.find(line=>line.id===id)?.name||id)+' · network overview':'Network overview');
   },
   clearLine(){lineOverview.select(null);el('map').dataset.line='';dirty=true;},
-  focusRide,
+  focusRide,focusPassengerInside,
   stopPending(){ticket++;},paint,local,personState:t=>people.tagState(t),refresh:requestRender
  });
  paint();applyView('Overview');tick(performance.now());

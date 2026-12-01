@@ -49,10 +49,11 @@ export function createJourneyVisual(marker, map) {
       }
     });
   }
-  function updateTarget(tag, train, trip, platformTarget) {
+  function updateTarget(tag, train, trip, platformTarget, inside) {
     hasPoint = !!tag?.ok;
-    const riding = hasPoint && tag.frame < 0 && !!train;
-    selectTrain(riding ? train : null, riding ? trip : null);
+    const aboard = hasPoint && tag.frame < 0 && !!train;
+    const riding = aboard && !inside;
+    selectTrain(aboard ? train : null, aboard ? trip : null);
     if (!hasPoint) { marker.hidden = true; return; }
     if (riding) {
       const middle = train.cars[Math.floor(train.cars.length/2)].car;
@@ -80,7 +81,7 @@ export function createJourneyVisual(marker, map) {
       if (!platformTarget) point.y += 4.4;
     } else {
       point.copy(tag.pos);
-      point.y += 2.1;
+      point.y += aboard ? 1.94 : 2.1;
     }
     const kind = riding ? 'train' : 'passenger';
     if (marker.dataset.kind !== kind) {

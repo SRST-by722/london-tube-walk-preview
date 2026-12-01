@@ -69,7 +69,7 @@ install([]);
 const tag={ok:false,pos:new THREE.Vector3(),fwd:new THREE.Vector3()};
 function paint(t,frames,allowStreet,travellerFrame,platformCamera){
  for(const it of Object.values(inst))it.im.count=0;
- nPeople=0;nPeopleLeftOut=0;tag.ok=false;
+ nPeople=0;nPeopleLeftOut=0;tag.ok=false;tag.carriage=null;
  for(const [id,det] of vehicles.detailed()){
   const R=D.pax.riders[id]||[];
   for(const [x,zz,st,sc] of R){
@@ -88,6 +88,7 @@ function paint(t,frames,allowStreet,travellerFrame,platformCamera){
    if(st.y!=null&&!allowStreet(st,group))continue;
    F=group.matrixWorld;G=geomOfPlatform(st.frame);
   }else{const det=detMap.get(p.trip);if(!det)continue;const c=det.cars.find(c=>st.x>=c.xa-.3&&st.x<=c.xb+.3);if(!c)continue;
+   if(selected)tag.carriage=c;
    F=_base.copy(c.car.matrix).multiply(_r.makeTranslation(-c.xc,0,0));G=geomOfTrain(det.ty);}
   const y=st.y==null?floorY(st.z,G):st.y;
   _m.copy(F).multiply(_r.makeTranslation(st.x,y,st.z)).multiply(_k.makeRotationY(st.yaw));

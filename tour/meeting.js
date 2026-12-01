@@ -231,7 +231,7 @@ export function installMeeting(api) {
   ++viewRevision;
   clearLine();revealFrom=null;lastRevealTime=null;
   api.setPlaying(false);
-  session={original:!!chosen.original,legs:chosen.legs,done:false};
+  session={original:!!chosen.original,legs:chosen.legs,done:false,shot:'outside'};
   itinerary.show(session.legs);
   followButton.disabled=false;
   setLeg(0);
@@ -239,15 +239,19 @@ export function installMeeting(api) {
   api.setTime(session.original?J.t_start_s:session.person.t0);
   showJourneyPlatform();reportJourney();
  }
- function refocus(){
+ function insideActive(){return !!session&&session.shot==='inside'&&at().following;}
+ function refocus(shot){
   if(!session)return;
   if(narrow.matches)panel(false);
   clearLine();revealFrom=null;lastRevealTime=null;
-  if(session.done){api.setPlaying(false);api.setTime(session.endTime);}
+  session.shot=shot;
   api.setFollowing(true);api.paint();showJourneyPlatform();reportJourney();
  }
  function followPose(tag){
   const t=at().clock;
+  if(insideActive()&&tag.frame<0){
+   api.focusPassengerInside(tag,session.legs[session.index].trip);return;
+  }
   if(session?.original&&at().record?.id===J.alight.platform&&t>=J.alight.cross_s-1.8&&t<=J.alight.cross_s+3.4){
    pose(local([J.door_x_m+2.4,2.5,-3.65]),local([J.door_x_m-1.3,1.45,-.85]));return;
   }
@@ -287,8 +291,12 @@ export function installMeeting(api) {
   const ok=ray.intersectObjects(item.meshes,false).length>0;item.cache.set(key,ok);return ok;
  }
  startButton.onclick=startJourney;
- followButton.onclick=refocus;
- el('views').addEventListener('click',e=>{if(e.target!==followButton)detach();},true);
+ followButton.onclick=()=>refocus('outside');
+ el('views').addEventListener('click',e=>{
+  const b=e.target.closest?.('button');
+  if(!b||b===followButton||(session&&b===api.controls?.['Inside Train']))return;
+  detach();
+ },true);
  window.addEventListener('keydown',e=>{
   if(e.key==='Escape'){matches.hidden=true;detach();return;}
   if(e.target.matches('input,select,textarea'))return;
@@ -300,6 +308,6 @@ export function installMeeting(api) {
  canvas.addEventListener('pointerup',()=>origin=null);
  canvas.addEventListener('pointercancel',()=>origin=null);
  canvas.addEventListener('wheel',detach,{passive:true,capture:true});
- return {tick,refreshRoute,active:()=>!!session,trip:()=>session?.legs[session.index]?.trip??null,platform:()=>session?.platform??-1,rideStop:()=>session?.stop??null,detach,stationChanged,faceChanged,journeyTick,followPose,supported,
+ return {tick,refreshRoute,active:()=>!!session,insideActive,refocusInside:()=>refocus('inside'),trip:()=>session?.legs[session.index]?.trip??null,platform:()=>session?.platform??-1,rideStop:()=>session?.stop??null,detach,stationChanged,faceChanged,journeyTick,followPose,supported,
   doorSetup(i,g,rows,tag){const pid=data.platforms[i].id;return doorSetup(pid,i,g,rows,tag,common.streetDoors[pid]);},moveDoor};
 }
