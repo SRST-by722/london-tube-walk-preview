@@ -68,6 +68,44 @@ export function installMeeting(api) {
  function clearLine(){
   line=null;syncLine();api.clearLine();
  }
+ const browseTarget=el('browse-target'),faces=el('faces'),go=el('station-go');
+ let browseStation=null,browsePlatform=-1,browseVersion=0;
+ function clearBrowseTarget(){
+  ++browseVersion;
+  browseStation=null;browsePlatform=-1;
+  browseTarget.hidden=true;delete browseTarget.dataset.station;delete browseTarget.dataset.platform;
+  faces.replaceChildren();go.disabled=true;go.removeAttribute('aria-busy');
+ }
+ function pickPlatform(i){
+  if(!browseStation?.indices.includes(i))return;
+  ++browseVersion;
+  browsePlatform=i;browseTarget.dataset.platform=String(i);go.disabled=false;go.removeAttribute('aria-busy');
+  for(const b of faces.children)b.setAttribute('aria-pressed',String(+b.dataset.index===i));
+ }
+ function pickStation(st){
+  if(!st){clearBrowseTarget();return;}
+  browseStation=st;search.value=st.name;matches.hidden=true;browseTarget.hidden=false;
+  browseTarget.dataset.station=st.id;faces.replaceChildren();
+  const onLine=i=>(data.platforms[i].lines||[data.platforms[i].line]).includes(line);
+  const defaultFace=line&&!onLine(st.default)?st.indices.find(onLine)??st.default:st.default;
+  for(const i of st.indices){
+   const b=button(platformLabel(data.platforms[i],data.net.lines),()=>pickPlatform(i));
+   b.dataset.index=i;faces.append(b);
+  }
+  pickPlatform(defaultFace);
+ }
+ go.onclick=async()=>{
+  if(!browseStation||browsePlatform<0)return;
+  const version=++browseVersion,station=browseStation,platform=browsePlatform;
+  go.disabled=true;go.setAttribute('aria-busy','true');
+  detach();clearLine();matches.hidden=true;
+  try{
+   const loaded=await api.select(station,platform,'browse');
+   if(loaded&&version===browseVersion&&narrow.matches)panel(false);
+  }finally{
+   if(version===browseVersion){go.disabled=false;go.removeAttribute('aria-busy');}
+  }
+ };
  function renderMatches(){
   const typed=norm(search.value);
   const lists=line?(data.lineStationOrder[line]||[]):[data.stations.map(s=>s.id)];
@@ -76,24 +114,20 @@ export function installMeeting(api) {
    const available=seq.map(id=>stations.get(id)).filter(s=>s&&(!typed||norm(s.name).includes(typed)));
    if(!available.length)continue;
    if(lists.length>1){const small=document.createElement('small');small.textContent=available.length>1?available[0].name+' – '+available.at(-1).name:'Other platform';matches.append(small);}
-   for(const s of available){const b=button(s.name,()=>{detach();clearLine();search.value=s.name;matches.hidden=true;api.select(s);});
+   for(const s of available){const b=button(s.name,()=>pickStation(s));
     b.dataset.station=s.id;b.append(' ');for(const id of stationLines(s))b.append(chip(id));matches.append(b);}
   }
   if(!matches.children.length)matches.textContent='No matching stations';
  }
  function syncLine(){for(const b of el('lines').children)b.setAttribute('aria-pressed',String(line===b.dataset.line));}
- for(const id of ids){const b=button(serviceLines.get(id).name,()=>{detach();line=line===id?null:id;search.value='';syncLine();api.selectLine(line);renderMatches();});
+ for(const id of ids){const b=button(serviceLines.get(id).name,()=>{detach();line=line===id?null:id;search.value='';clearBrowseTarget();syncLine();api.selectLine(line);renderMatches();});
   b.dataset.line=id;b.prepend(chip(id));el('lines').append(b);}
- syncLine();search.addEventListener('input',renderMatches);search.onfocus=()=>{if(search.value===at().contextStation?.name)search.select();renderMatches();};
+ syncLine();search.addEventListener('input',()=>{clearBrowseTarget();renderMatches();});search.onfocus=()=>{if(search.value===browseStation?.name)search.select();renderMatches();};
  search.onkeydown=e=>{if(e.key==='Enter'){matches.querySelector('button')?.click();search.blur();}};
  document.addEventListener('pointerdown',e=>{if(e.target!==search&&!el('lines').contains(e.target)&&!matches.contains(e.target))matches.hidden=true;});
- function stationChanged(s){
-  const faces=el('faces');faces.replaceChildren();if(!s)return;
-  search.value=s.name;matches.hidden=true;
-  if(s.indices.length>1)for(const i of s.indices){const b=button(platformLabel(data.platforms[i],data.net.lines),()=>{detach();clearLine();api.select(s,i);});
-   b.dataset.index=i;faces.append(b);}
- }
- function faceChanged(i){el('platform').value=String(i);for(const b of el('faces').children)b.setAttribute('aria-pressed',String(+b.dataset.index===i));}
+ // These controls report the loaded model. Automatic arrival shots must never replace a draft destination.
+ function stationChanged(s){el('station').value=s?.id||'';}
+ function faceChanged(i){el('platform').value=String(i);}
  const ease=x=>x*x*(3-2*x);
  function cur(){return [api.camera.position.clone(),api.orbit.target.clone()];}
  function mixPose(from,to,t){pose(from[0].clone().lerp(to[0],t),from[1].clone().lerp(to[1],t));}

@@ -4,6 +4,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {platformCamera} from './platform-camera.js';
+import {platformBoardingCamera} from './boarding-camera.js?v=platformride1';
 import {filterCutaway} from './soil.mjs';
 import {createPassengers} from './passengers.js?v=platformride1';
 import {installMeeting} from './meeting.js?v=platformride1';
@@ -33,6 +34,7 @@ const platformFrames=new Map();
 const shared=new Map(),descriptors=new Map();
 const controls={};
 let dataset, trains, frame, standing, stopCamera, record, anchor, contextStation, selection=-1, ticket=0;
+let stationRows=[], stopCameraEvent=null, defaultStopCamera=null, serviceIndices;
 let clock=28500, playing=false, speed=1, mode='Overview', baseline=null, stats, previousTime=0,dirty=true;
 let meeting,people,common,following=false,peopleCount=0,followTask=null;
 const shards=new Map(),bytesCache=new Map(),descriptorCache=descriptors;
@@ -114,13 +116,27 @@ function platformArrivalCamera(group,standingPose){
  const lookX=x+(x>=centreX?-lookDistance:lookDistance);
  return {eye:vectors(standingPose.position),target:group.localToWorld(vectors([lookX,y+1.25,z*.35]))};
 }
+function cameraForService(event){
+ if(event!==stopCameraEvent){
+   stopCameraEvent=event;
+   const index=serviceIndices.get(event);
+   const riders=stationRows.filter(([,person])=>person.e===index).map(([,person])=>person);
+   const threshold=common.geom[common.platform_geom[selection]].thresh_z;
+   stopCamera=platformBoardingCamera(frame,standing,riders,threshold)||defaultStopCamera;
+ }
+ return stopCamera;
+}
 function applyView(name){
  if(!stageReady&&name!=='Overview')return;
  rideTrack?.hide();
  mode=name;cabinTrip=null;network.visible=name==='Overview';for(const [k,b] of Object.entries(controls))b.setAttribute('aria-pressed',String(!following&&k===name));
  if(name==='Overview'){overview();if(frame)frame.visible=false;paint();return;}
  frame.visible=true;status(contextStation.name+(record.static?' · static platform':''));
- if(name==='Platform'){pose(vectors(standing.position),vectors(standing.target));}
+ if(name==='Platform'){
+   const upcoming=!following&&calls().sort((a,b)=>a.arrive-b.arrive).find(e=>e.depart>=clock);
+   if(upcoming){const shot=cameraForService(upcoming);pose(shot.eye,shot.target);}
+   else pose(vectors(standing.position),vectors(standing.target));
+ }
  if(name==='Stairs and link'||name==='Street entrance'){
    const entrance=name==='Street entrance',point=entrance?entryPoints.entrance:entryPoints.stairs;
    if(point){
@@ -186,7 +202,8 @@ async function chooseStation(st,i=st?.default,cause='browse'){
    group.position.copy(transform.position);group.quaternion.copy(transform.quaternion);group.updateMatrixWorld(true);
    const nextStanding=platformCamera(group);
    disposeFrame(frame);scene.add(group);frame=group;contextStation=st;selection=i;currentInfo=info;
-   standing=nextStanding;stopCamera=platformArrivalCamera(group,standing);
+   standing=nextStanding;stationRows=rows;stopCameraEvent=null;
+   defaultStopCamera=platformArrivalCamera(group,standing);stopCamera=defaultStopCamera;
    record=dataset.platforms[i];entryPoints=pointsFor(info);stageReady=true;
    people.install(rows);currentDoor=meeting?.doorSetup(i,group,rows,common.tag[1]);
    stationControls(st,i);buttons();applyView('Platform');paint();
@@ -200,8 +217,6 @@ async function chooseStation(st,i=st?.default,cause='browse'){
 }
 for(const name of viewNames){const b=document.createElement('button');controls[name]=b;b.textContent=name;b.setAttribute('aria-pressed',String(name==='Overview'));b.onclick=()=>applyView(name);el('views').insertBefore(b,el('follow'));}
 buttons();
-el('station').onchange=()=>{meeting?.detach();chooseStation(dataset.stations.find(s=>s.id===el('station').value));};
-el('platform').onchange=()=>{meeting?.detach();chooseStation(contextStation,Number(el('platform').value));};
 el('play').onclick=()=>{playing=!playing;el('play').textContent=playing?'Pause':'Play';dirty=true;};
 el('speed').onclick=()=>{speed=speed===1?5:1;el('speed').textContent=speed+'×';};
 function displayTime(){const now=new Date(Math.floor(clock)*1000).toISOString().slice(11,19);if(now!==lastClock){lastClock=now;el('clock').textContent=now;}}
@@ -244,7 +259,10 @@ function paint(){
  const ridingAtPlatform=!!stop&&stop.platform===selection&&stageReady;
  if(traveller&&frame)frame.visible=traveller.frame===selection||ridingAtPlatform;
  const frames=new Map();if(frame?.visible&&pf>=0)frames.set(pf,frame);
- const result=people.paint(clock,frames,allowStreet,trip?stationFrame:null,ridingAtPlatform?stopCamera.eye:null);peopleCount=result.count;
+ if(ridingAtPlatform)cameraForService(stop.event);
+ const crowdCamera=ridingAtPlatform||(!following&&mode==='Platform'&&frame?.visible&&camera.position.distanceToSquared(stopCamera.eye)<.01)?stopCamera:null;
+ if(crowdCamera)crowdCamera.clearance=camera.aspect<.85?1.8:.9;
+ const result=people.paint(clock,frames,allowStreet,trip?stationFrame:null,crowdCamera);peopleCount=result.count;
  if(result.overflow)throw Error('Passenger draw capacity exceeded');
  if(currentDoor)meeting.moveDoor(currentDoor,clock);
  if(result.tag.frame>=0||!result.tag.ok)rideTrack.hide();
@@ -263,6 +281,7 @@ function tick(ms){
 resize();window.addEventListener('resize',resize);
 async function startViewer(){
  dataset=await gunzip('data/service.json.gz',true);
+ serviceIndices=new Map(dataset.events.map((e,i)=>[e,i]));
  lineOverview=createLineOverview(dataset,network);
  rideTrack=createRideTrack(dataset,scene);
  const templates=Object.fromEntries(await Promise.all(Object.entries(dataset.trains).map(async([k,v])=>[k,await model({file:v.file})])));

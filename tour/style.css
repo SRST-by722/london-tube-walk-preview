@@ -47,3 +47,8 @@ header#tools{left:12px;top:12px;right:auto;max-width:calc(100% - 24px)}#hide{poi
 #journey-marker{position:fixed;top:-17px;left:-8px;width:16px;height:16px;pointer-events:none}
 #journey-marker::before{content:"";position:absolute;bottom:2px;left:2px;width:12px;height:12px;transform:rotate(45deg);background:#ffd45d;border:2px solid #533a0a;box-shadow:0 0 0 1px #fff,0 1px 5px #000a}
 @media(max-width:520px){.route-fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#start-journey{grid-column:1/-1;justify-self:start}}
+.browse-target{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin:6px 0}
+#browse-target #faces{min-width:0;margin:0}
+#faces button{text-align:left;white-space:normal;overflow-wrap:break-word}
+#station-go{min-width:44px;min-height:38px;background:#d1efdf;color:#16352b;border-color:#9bcbaa;font-weight:650}
+@media(max-width:520px){#station-go{min-height:44px}.browse-target{gap:5px}}
