@@ -156,7 +156,7 @@ export function installMeeting(api) {
    api.paint();return;
   }
   const revision=++viewRevision,journey=session;
-  api.select(st,platform,'journey').then(loaded=>{
+  return api.select(st,platform,'journey').then(loaded=>{
    if(revision!==viewRevision||session!==journey||!at().following)return;
    if(!loaded){api.status('Platform unavailable · journey continues');return;}
    api.paint();reportJourney();
@@ -196,12 +196,11 @@ export function installMeeting(api) {
   if(session.original){api.setTraveller(null);session.endTime=J.t_end_s;}
   else {
    const person=ridePassenger(data,common,leg);
-   if(previousEnd!=null&&previousEnd<person.t0){
-    // The illustrative transfer reaches the next platform after the prior leg;
-    // keep the passenger there until the connecting train actually opens its doors.
-    const waiting=person.legs[0];
-    waiting[1]=previousEnd;
-    person.t0=previousEnd;
+   // Wait on the platform through the first train's approach or from the previous leg.
+   const waitFrom=previousEnd??session.calls[0].showFrom;
+   if(waitFrom<person.t0){
+    person.legs[0][1]=waitFrom;
+    person.t0=waitFrom;
    }
    session.person=person;api.setTraveller(person);session.endTime=person.t1;
   }
@@ -216,7 +215,8 @@ export function installMeeting(api) {
   const origin=stations.get(data.platforms[leg.board.platform].station_id).name;
   const target=stations.get(data.platforms[leg.alight.platform].station_id).name;
   if(session.done){api.status(target+' · journey complete');return;}
-  if(!at().playing){api.status(origin+' → '+target+' · press Play');return;}
+  if(!at().playing){api.status(origin+' → '+target+' · paused');return;}
+  if(session.loadingOrigin){api.status('Loading '+origin+'…');return;}
   if(t<leg.board.depart)api.status((session.index?'Change at ':'')+origin+' · boarding');
   else if(t>=leg.alight.arrive)api.status(target+' · alighting');
   else if(session.stop){
@@ -225,19 +225,24 @@ export function installMeeting(api) {
    api.status(verb+stop.stationName);
   }else api.status('Riding to '+stations.get(data.platforms[session.platform].station_id).name);
  }
- function startJourney(){
+ async function startJourney(){
   if(!chosen)return;
   if(narrow.matches)panel(false);
   ++viewRevision;
   clearLine();revealFrom=null;lastRevealTime=null;
-  api.setPlaying(false);
-  session={original:!!chosen.original,legs:chosen.legs,done:false,shot:'outside'};
+  const journey={original:!!chosen.original,legs:chosen.legs,done:false,shot:'outside',loadingOrigin:true};
+  session=journey;
   itinerary.show(session.legs);
   followButton.disabled=false;
   setLeg(0);
   api.setFollowing(true);
   api.setTime(session.original?J.t_start_s:session.person.t0);
-  showJourneyPlatform();reportJourney();
+  api.setPlaying(true);reportJourney();
+  try{await showJourneyPlatform();}
+  finally{
+   journey.loadingOrigin=false;
+   if(session===journey)reportJourney();
+  }
  }
  function insideActive(){return !!session&&session.shot==='inside'&&at().following;}
  function refocus(shot){
@@ -308,6 +313,6 @@ export function installMeeting(api) {
  canvas.addEventListener('pointerup',()=>origin=null);
  canvas.addEventListener('pointercancel',()=>origin=null);
  canvas.addEventListener('wheel',detach,{passive:true,capture:true});
- return {tick,refreshRoute,active:()=>!!session,insideActive,refocusInside:()=>refocus('inside'),trip:()=>session?.legs[session.index]?.trip??null,platform:()=>session?.platform??-1,rideStop:()=>session?.stop??null,detach,stationChanged,faceChanged,journeyTick,followPose,supported,
+ return {tick,reportJourney,refreshRoute,waitingForOrigin:()=>!!session?.loadingOrigin&&at().following,active:()=>!!session,insideActive,refocusInside:()=>refocus('inside'),trip:()=>session?.legs[session.index]?.trip??null,platform:()=>session?.platform??-1,rideStop:()=>session?.stop??null,detach,stationChanged,faceChanged,journeyTick,followPose,supported,
   doorSetup(i,g,rows,tag){const pid=data.platforms[i].id;return doorSetup(pid,i,g,rows,tag,common.streetDoors[pid]);},moveDoor};
 }

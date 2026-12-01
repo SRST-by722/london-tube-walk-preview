@@ -8,7 +8,7 @@ import {platformBoardingCamera} from './boarding-camera.js?v=stationboard1';
 import {passengerCabinCamera} from './passenger-cabin-camera.js?v=platformride1';
 import {filterCutaway} from './soil.mjs';
 import {createPassengers} from './passengers.js?v=platformride1';
-import {installMeeting} from './meeting.js?v=platformride1';
+import {installMeeting} from './meeting.js?v=journey5x1';
 import {createTrains} from './trains.js?v=explore1';
 
 import {createLineOverview} from './line-overview.js?v=explore1';
@@ -38,7 +38,8 @@ let dataset, trains, frame, standing, stopCamera, record, anchor, contextStation
 let stationRows=[], stopCameraEvent=null, defaultStopCamera=null, serviceIndices;
 let serviceShot=null, platformDocked=false, platformViewStart=0;
 let selectedCalls=[];
-let clock=28500, playing=false, speed=1, mode='Overview', baseline=null, stats, previousTime=0,dirty=true;
+const playbackRate=5;
+let clock=28500, playing=false, mode='Overview', baseline=null, stats, previousTime=0,dirty=true;
 let meeting,people,common,following=false,peopleCount=0,followTask=null;
 const shards=new Map(),bytesCache=new Map(),descriptorCache=descriptors;
 let currentDoor=null,currentInfo=null;
@@ -252,8 +253,10 @@ for(const name of viewNames){const b=document.createElement('button');controls[n
  el('views').insertBefore(b,el('follow'));
 }
 buttons();
-el('play').onclick=()=>{playing=!playing;el('play').textContent=playing?'Pause':'Play';dirty=true;};
-el('speed').onclick=()=>{speed=speed===1?5:1;el('speed').textContent=speed+'×';};
+function setPlaying(value){
+ playing=value;el('play').textContent=playing?'Pause':'Play';dirty=true;
+}
+el('play').onclick=()=>{setPlaying(!playing);meeting?.reportJourney();};
 function displayTime(){const now=new Date(Math.floor(clock)*1000).toISOString().slice(11,19);if(now!==lastClock){lastClock=now;el('clock').textContent=now;}}
 function allowStreet(st,g){
  if(st.y<4||!currentInfo?.nodes?.E||g!==frame)return true;
@@ -321,7 +324,7 @@ function paint(){
  dirty=true;
 }
 function tick(ms){
- if(playing&&trains){const dt=previousTime?Math.min(.25,(ms-previousTime)/1000):0;clock=start+(clock-start+dt*speed)%(end-start);meeting?.journeyTick();paint();if(mode==='Inside Train'&&!following)trackCab();dirty=true;}
+ if(playing&&trains&&!meeting?.waitingForOrigin()){const dt=previousTime?Math.min(.25,(ms-previousTime)/1000):0;clock=start+(clock-start+dt*playbackRate)%(end-start);meeting?.journeyTick();paint();if(mode==='Inside Train'&&!following)trackCab();dirty=true;}
  meeting?.tick(ms);previousTime=ms;if(dirty){displayTime();renderer.render(scene,camera);visual.project(camera);dirty=false;}
  requestAnimationFrame(tick);
 }
@@ -338,8 +341,8 @@ async function startViewer(){
  people=createPassengers(scene,{pax:common},trains);
  meeting=installMeeting({
   THREE,dataset,common,camera,orbit,el,controls,scene,network,pose,status,applyView,prepare,
-  at:()=>({frame,selection,record,standing,stageReady,contextStation,currentInfo,clock,playing,speed,following,mode,peopleCount,stats}),
-  setPlaying(v){playing=v;el('play').textContent=v?'Pause':'Play';},
+  at:()=>({frame,selection,record,standing,stageReady,contextStation,currentInfo,clock,playing,following,mode,peopleCount,stats}),
+  setPlaying,
   setFollowing(v){
    following=v;baseline=null;viewButtons();buttons();
    if(!v)el('map').dataset.journeyView='free';
@@ -357,7 +360,7 @@ async function startViewer(){
  paint();applyView('Overview');tick(performance.now());
  await new Promise(resolve=>requestAnimationFrame(()=>{performance.mark('network-first-frame');resolve();}));
  status('Network overview');
- for(const k of ['station','speed','play'])el(k).disabled=false;
+ for(const k of ['station','play'])el(k).disabled=false;
  meeting.refreshRoute();
 }
 startViewer().catch(e=>{status('Unable to open network: '+e.message);console.error(e);});
