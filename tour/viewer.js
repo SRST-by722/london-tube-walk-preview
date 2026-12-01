@@ -5,7 +5,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {platformCamera} from './platform-camera.js';
 import {filterCutaway} from './soil.mjs';
-import {createPassengers} from './passengers.js?v=explore1';
+import {createPassengers} from './passengers.js?v=platformride1';
 import {installMeeting} from './meeting.js?v=platformride1';
 import {createTrains} from './trains.js?v=explore1';
 
@@ -244,7 +244,7 @@ function paint(){
  const ridingAtPlatform=!!stop&&stop.platform===selection&&stageReady;
  if(traveller&&frame)frame.visible=traveller.frame===selection||ridingAtPlatform;
  const frames=new Map();if(frame?.visible&&pf>=0)frames.set(pf,frame);
- const result=people.paint(clock,frames,allowStreet,trip?stationFrame:null);peopleCount=result.count;
+ const result=people.paint(clock,frames,allowStreet,trip?stationFrame:null,ridingAtPlatform?stopCamera.eye:null);peopleCount=result.count;
  if(result.overflow)throw Error('Passenger draw capacity exceeded');
  if(currentDoor)meeting.moveDoor(currentDoor,clock);
  if(result.tag.frame>=0||!result.tag.ok)rideTrack.hide();

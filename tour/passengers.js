@@ -67,7 +67,7 @@ function install(records){
 }
 install([]);
 const tag={ok:false,pos:new THREE.Vector3(),fwd:new THREE.Vector3()};
-function paint(t,frames,allowStreet,travellerFrame){
+function paint(t,frames,allowStreet,travellerFrame,platformCameraEye){
  for(const it of Object.values(inst))it.im.count=0;
  nPeople=0;nPeopleLeftOut=0;tag.ok=false;
  for(const [id,det] of vehicles.detailed()){
@@ -91,6 +91,12 @@ function paint(t,frames,allowStreet,travellerFrame){
    F=_base.copy(c.car.matrix).multiply(_r.makeTranslation(-c.xc,0,0));G=geomOfTrain(det.ty);}
   const y=st.y==null?floorY(st.z,G):st.y;
   _m.copy(F).multiply(_r.makeTranslation(st.x,y,st.z)).multiply(_k.makeRotationY(st.yaw));
+  if(platformCameraEye&&!selected&&st.frame>=0){
+    // Keep nearby crowd geometry from passing through the stationary platform camera.
+    _p.setFromMatrixPosition(_m);
+    const eyeHeight=platformCameraEye.y-_p.y;
+    if(eyeHeight>-.25&&eyeHeight<2.15&&Math.hypot(platformCameraEye.x-_p.x,platformCameraEye.z-_p.z)<.9)continue;
+  }
   if(selected){tag.ok=true;tag.pos.setFromMatrixPosition(_m);tag.fwd.set(0,0,1).transformDirection(_m);tag.frame=st.frame;tag.type=st.type;}
   const amp=st.type==='e' ||held ?0:Math.min(1,st.speed/1.2);
   drawPerson(_m,p.s,p.c,p.b,amp>.05?gait(st.dist/1.5,amp):STAND,selected);
